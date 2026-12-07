@@ -5,6 +5,7 @@ import type { Candle, EngineResult, ModeId, Tf } from "@/lib/engine/types";
 import { TF_MS } from "@/lib/engine/types";
 
 export type Sides = "short" | "long" | "both";
+import type { StratSettings } from "@/lib/stratSettings";
 import { MODES, modeById } from "@/lib/engine/modes";
 import { runDailyBreak } from "@/lib/engine/dailyBreak";
 import { closedOnly, fetchCandles } from "@/lib/market";
@@ -24,7 +25,8 @@ async function btcDaily() {
  * chart: the picked mode run on the chart's own candles, which is what the TradingView script draws
  * (on a 4h chart in 4H → 1H mode the script looks for rejections on 4h candles).
  */
-export function useStrategy(sym: string, enabled: boolean, livePrice: number | null, sides: Sides = "both", modeId: ModeId = "D-1h", chartTf: Tf = "1h") {
+export function useStrategy(sym: string, enabled: boolean, livePrice: number | null, settings: StratSettings, modeId: ModeId = "D-1h", chartTf: Tf = "1h") {
+  const optsKey = JSON.stringify(settings);
   const [results, setResults] = useState<Partial<Record<ModeId, EngineResult>>>({});
   const [chart, setChart] = useState<EngineResult | null>(null);
   const [loading, setLoading] = useState(false);
@@ -40,7 +42,7 @@ export function useStrategy(sym: string, enabled: boolean, livePrice: number | n
       const d = data.current;
       if (!d || d.sym !== sym) return;
       const out: Partial<Record<ModeId, EngineResult>> = {};
-      const sideOpts = { shorts: sides !== "long", longs: sides !== "short" };
+      const sideOpts = JSON.parse(optsKey) as StratSettings;
       for (const m of MODES) {
         const ltf = d.c[m.ltf];
         const htf = d.c[m.htf];
@@ -52,7 +54,7 @@ export function useStrategy(sym: string, enabled: boolean, livePrice: number | n
       const m = modeById(modeId);
       const own = d.c[chartTf];
       if (chartTf !== m.ltf && own && d.c[m.htf] && d.c["1d"] && TF_MS[chartTf] <= TF_MS[m.htf]) {
-        setChart(runDailyBreak(m, { ltf: closedOnly(own, chartTf), htf: d.c[m.htf]!, daily: d.c["1d"]!, btcDaily: d.btc, livePrice: priceRef.current ?? undefined, symbol: sym }, sideOpts));
+        setChart(runDailyBreak(m, { ltf: closedOnly(own, chartTf), ltfTf: chartTf, htf: d.c[m.htf]!, daily: d.c["1d"]!, btcDaily: d.btc, livePrice: priceRef.current ?? undefined, symbol: sym }, sideOpts));
       } else setChart(out[modeId] ?? null);
     };
     const load = async (first: boolean) => {
@@ -84,7 +86,7 @@ export function useStrategy(sym: string, enabled: boolean, livePrice: number | n
       dead = true;
       clearInterval(t);
     };
-  }, [sym, enabled, sides, modeId, chartTf]);
+  }, [sym, enabled, optsKey, modeId, chartTf]);
 
   return { results, chart, loading, error };
 }

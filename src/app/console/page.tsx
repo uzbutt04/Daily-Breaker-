@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useApp, type Profile } from "@/components/AppProvider";
 import { sb, supabaseSetupProblem } from "@/lib/supabase/browser";
+import StrategyForm from "@/components/StrategyForm";
+import { cleanSettings, SCRIPT_DEFAULTS } from "@/lib/stratSettings";
 import { SIGNAL_MODES, modeById } from "@/lib/engine/modes";
 import { EXIT_LABEL } from "@/lib/engine/types";
 import { COINS } from "@/lib/coins";
@@ -97,7 +99,12 @@ export default function Console() {
   const paying = members.filter((m) => m.plan !== "Free" && m.status === "Active" && m.role !== "owner");
   const autoMode = (settings.auto_mode as string) ?? "approve";
   const strat = (settings.strategies as Record<string, boolean>) ?? {};
-  const sidesNow = (settings.sides as string) ?? "short";
+  const sigOpts = cleanSettings(settings.signal_opts, {
+    ...SCRIPT_DEFAULTS,
+    shorts: settings.sides !== "long",
+    longs: settings.sides === "long" || settings.sides === "both",
+  });
+  const sidesNow = sigOpts.shorts && sigOpts.longs ? "both" : sigOpts.longs ? "long" : "short";
   const muted = (settings.muted as string[]) ?? [];
 
   return (
@@ -363,30 +370,15 @@ export default function Console() {
                     </div>
                   );
                 })}
-                <div>
-                  <div className="grow">
-                    <b>Directions for signals</b>
-                    <small>Your script tested shorts at 57% and longs at 39%, so it has longs off by default. Members can still view longs on the chart.</small>
-                  </div>
-                  <div className="modepick" role="group" aria-label="Signal directions" style={{ margin: 0 }}>
-                    {(
-                      [
-                        ["short", "Shorts"],
-                        ["long", "Longs"],
-                        ["both", "Both"],
-                      ] as const
-                    ).map(([v, l]) => (
-                      <button key={v} aria-pressed={sidesNow === v} onClick={() => setSetting("sides", v)}>
-                        {l}
-                      </button>
-                    ))}
-                  </div>
-                </div>
               </div>
-              <p className="mock">
-                Exit: {EXIT_LABEL.split2R}. Trades run until stop or target (the drawing length no longer closes them). The scanner checks 12 coins (change them with SCAN_COINS in Vercel) every
-                time the cron service calls it.
+              <h2 style={{ marginTop: 22 }}>Signal settings</h2>
+              <p className="mut" style={{ fontSize: 14 }}>
+                The same inputs as your TradingView script. The scanner uses these for the signals members get. Exit now: {EXIT_LABEL[sigOpts.exit]}. Trades run until stop or target (the drawing length no
+                longer closes them). The scanner checks 12 coins (change them with SCAN_COINS in Vercel) every time the cron service calls it.
               </p>
+              <div className="panel" style={{ padding: 16, maxWidth: 560 }}>
+                <StrategyForm value={sigOpts} onChange={(v) => setSetting("signal_opts", cleanSettings(v))} />
+              </div>
             </div>
           )}
 

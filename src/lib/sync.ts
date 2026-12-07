@@ -5,6 +5,7 @@ import { runScan } from "./scan";
 import { SIGNAL_MODES } from "./engine/modes";
 import type { ModeId } from "./engine/types";
 import { fetchTickers } from "./market";
+import { cleanSettings, SCRIPT_DEFAULTS } from "./stratSettings";
 import { fmt } from "./format";
 import { STATUS_TEXT, type Signal } from "./signal";
 
@@ -45,8 +46,12 @@ export async function syncScan() {
   }
 
   const modes = SIGNAL_MODES.filter((m) => strat[m] !== false) as ModeId[];
-  const sides = settings.sides === "long" || settings.sides === "both" ? settings.sides : "short";
-  const scan = await runScan(modes, undefined, sides);
+  const opts = cleanSettings(settings.signal_opts, {
+    ...SCRIPT_DEFAULTS,
+    shorts: settings.sides !== "long",
+    longs: settings.sides === "long" || settings.sides === "both",
+  });
+  const scan = await runScan(modes, undefined, opts);
   const log: string[] = [];
 
   // ---------- signals ----------

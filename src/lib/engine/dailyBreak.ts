@@ -18,6 +18,7 @@
 // Only closed candles should be passed in `ltf`; pass the live price separately for the LIVE R badge.
 
 import type {
+  Tf,
   BreakEvent,
   Candle,
   EngineOpts,
@@ -44,6 +45,8 @@ export interface EngineInput {
   /** latest live price, for the LIVE R badge */
   livePrice?: number;
   symbol?: string;
+  /** timeframe of the ltf candles when it is not the mode's own (the chart's timeframe) */
+  ltfTf?: Tf;
 }
 
 interface ZoneRt extends Zone {
@@ -100,11 +103,18 @@ export function barDelta(c: Candle): number {
   return c.h > c.l ? c.v * ((2 * (c.c - c.l)) / (c.h - c.l) - 1) : 0;
 }
 
-export function runDailyBreak(mode: ModeCfg, input: EngineInput, optsIn: Partial<EngineOpts> = {}): EngineResult {
+export function runDailyBreak(modeIn: ModeCfg, input: EngineInput, optsIn: Partial<EngineOpts> = {}): EngineResult {
   const opts: EngineOpts = { ...DEFAULT_OPTS, ...optsIn };
+  // the script's "0 = auto" inputs: a number above 0 replaces the mode's own value
+  const mode: ModeCfg = {
+    ...modeIn,
+    rejW: opts.rejWait > 0 ? opts.rejWait : modeIn.rejW,
+    retW: opts.retWait > 0 ? opts.retWait : modeIn.retW,
+    wide: opts.wideStop > 0 ? opts.wideStop : modeIn.wide,
+  };
   const { ltf, htf } = input;
   const htfMs = TF_MS[mode.htf];
-  const ltfMs = TF_MS[mode.ltf];
+  const ltfMs = TF_MS[input.ltfTf ?? mode.ltf];
   const n = ltf.length;
 
   const coinDaily = dailyLookup(input.daily, 20);

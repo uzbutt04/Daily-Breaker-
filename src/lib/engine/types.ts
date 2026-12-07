@@ -85,6 +85,12 @@ export interface EngineOpts {
    * Here drawing and trade management are separate, and trades run to stop or target by default.
    */
   maxHoldBars: number;
+  /** candles to wait for a rejection after the touch (0 = the mode's own value) */
+  rejWait: number;
+  /** candles to wait for the retest after GET READY (0 = the mode's own value) */
+  retWait: number;
+  /** wide-stop threshold in % for the score (0 = the mode's own value) */
+  wideStop: number;
 }
 
 export const DEFAULT_OPTS: EngineOpts = {
@@ -98,6 +104,9 @@ export const DEFAULT_OPTS: EngineOpts = {
   minScore: 4,
   useDelta: true,
   maxHoldBars: 0,
+  rejWait: 0,
+  retWait: 0,
+  wideStop: 0,
 };
 
 export type ZoneState = "waiting" | "inZone" | "getReady" | "filled" | "closedThrough" | "expired" | "noRetest";

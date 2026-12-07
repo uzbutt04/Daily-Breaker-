@@ -12,6 +12,8 @@ import { useApp } from "../AppProvider";
 import { strategySvg } from "./overlay";
 import { COLORS, ICON, shapeSvg, TOOLS, type Drawing, type Pt, type ToolId } from "./drawings";
 import { useStrategy, type Sides } from "./useStrategy";
+import StrategyForm from "../StrategyForm";
+import { cleanSettings, SCRIPT_DEFAULTS, type StratSettings } from "@/lib/stratSettings";
 import SidePanel from "./SidePanel";
 import SymbolModal from "./SymbolModal";
 import AlertModal from "./AlertModal";
@@ -109,16 +111,29 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
     if (modeAuto) setModeId(defaultModeForTf(tf));
   }, [tf, modeAuto]);
 
-  const [sides, setSidesS] = useState<Sides>("both");
+  // the script's Setup / Confirmation inputs, saved in this browser
+  const [settings, setSettingsS] = useState<StratSettings>({ ...SCRIPT_DEFAULTS, longs: true });
+  const [setOpen, setSetOpen] = useState(false);
   useEffect(() => {
-    const v = localStorage.getItem("db.sides");
-    if (v === "short" || v === "long" || v === "both") setSidesS(v);
+    try {
+      const raw = localStorage.getItem("db.strat");
+      if (raw) setSettingsS(cleanSettings(JSON.parse(raw)));
+      else {
+        const v = localStorage.getItem("db.sides");
+        if (v === "short" || v === "long") setSettingsS((x) => ({ ...x, shorts: v === "short", longs: v === "long" }));
+      }
+    } catch {
+      /* defaults */
+    }
   }, []);
-  const setSides = (v: Sides) => {
-    setSidesS(v);
-    localStorage.setItem("db.sides", v);
+  const setSettings = (v: StratSettings) => {
+    const c = cleanSettings(v);
+    setSettingsS(c);
+    localStorage.setItem("db.strat", JSON.stringify(c));
   };
-  const strat = useStrategy(sym, access && ind.db, prices[sym] ?? lastPrice, sides, modeId, tf);
+  const sides: Sides = settings.shorts && settings.longs ? "both" : settings.longs ? "long" : "short";
+  const setSides = (v: Sides) => setSettings({ ...settings, shorts: v !== "long", longs: v !== "short" });
+  const strat = useStrategy(sym, access && ind.db, prices[sym] ?? lastPrice, settings, modeId, tf);
   const result = strat.chart ?? strat.results[modeId] ?? null;
   const dl = useMemo(() => drawings[sym] ?? [], [drawings, sym]);
   const setDl = useCallback(
@@ -505,6 +520,34 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
               </div>
             )}
           </div>
+          {access && (
+            <div style={{ position: "relative" }}>
+              <button className="btn sm" aria-expanded={setOpen} onClick={() => setSetOpen(!setOpen)} title="Daily Break settings, the same inputs as your TradingView script">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z" /></svg>
+                Daily Break settings
+              </button>
+              {setOpen && (
+                <div className="pop" style={{ top: 40, left: 0, width: 440, maxHeight: "70vh", overflow: "auto", padding: 14 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                    <b>Daily Break settings</b>
+                    <button className="btn sm ghost" onClick={() => setSetOpen(false)} aria-label="Close settings">✕</button>
+                  </div>
+                  <p className="mut" style={{ fontSize: 12.5, margin: "0 0 8px" }}>Same inputs as your TradingView script. Saved in this browser. Signals sent to members use the owner&apos;s settings.</p>
+                  <StrategyForm
+                    value={settings}
+                    onChange={setSettings}
+                    modeId={modeId}
+                    setModeId={(m) => {
+                      setModeId(m);
+                      setModeAuto(false);
+                    }}
+                    hist={ind.hist}
+                    setHist={(h) => setInd({ ...ind, hist: h })}
+                  />
+                </div>
+              )}
+            </div>
+          )}
           <button className="btn sm" onClick={() => setAlertOpen(true)}>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15z" /></svg>Alert
           </button>
