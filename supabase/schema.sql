@@ -230,3 +230,18 @@ begin
   begin alter publication supabase_realtime add table notifications; exception when others then null; end;
   begin alter publication supabase_realtime add table signals; exception when others then null; end;
 end $$;
+
+-- ---------------------------------------------------------------------------
+-- Data API access. Newer Supabase projects don't always grant this
+-- automatically for tables made in the SQL editor ("permission denied for table").
+-- Row Level Security above still decides which rows each user can see or change.
+-- ---------------------------------------------------------------------------
+grant usage on schema public to anon, authenticated, service_role;
+grant select, insert, update, delete on all tables in schema public to anon, authenticated;
+grant all on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to anon, authenticated, service_role;
+grant execute on all functions in schema public to anon, authenticated, service_role;
+alter default privileges in schema public grant select, insert, update, delete on tables to anon, authenticated;
+alter default privileges in schema public grant all on tables to service_role;
+alter default privileges in schema public grant usage, select on sequences to anon, authenticated, service_role;
+alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
