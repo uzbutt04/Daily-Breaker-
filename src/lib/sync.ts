@@ -12,8 +12,8 @@ const pair = (s: string) => s;
 const sideWord = (s: number) => (s === -1 ? "SHORT" : "LONG");
 
 async function telegram(text: string) {
-  const token = process.env.TELEGRAM_BOT_TOKEN;
-  const chat = process.env.TELEGRAM_CHAT_ID;
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const chat = process.env.TELEGRAM_CHAT_ID?.trim();
   if (!token || !chat) return;
   try {
     await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {

@@ -9,9 +9,9 @@ export const maxDuration = 60;
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
-  const secret = process.env.CRON_SECRET;
+  const secret = process.env.CRON_SECRET?.trim();
   const auth = req.headers.get("authorization");
-  const okKey = !!secret && (url.searchParams.get("key") === secret || auth === `Bearer ${secret}`);
+  const okKey = !!secret && (url.searchParams.get("key")?.trim() === secret || auth === `Bearer ${secret}`);
   let okOwner = false;
   if (!okKey) okOwner = (await userFromRequest(req))?.role === "owner";
   if (!okKey && !okOwner) return NextResponse.json({ error: "Not allowed. Add ?key=YOUR_CRON_SECRET" }, { status: 401 });

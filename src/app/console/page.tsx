@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { useApp, type Profile } from "@/components/AppProvider";
-import { sb } from "@/lib/supabase/browser";
+import { sb, supabaseSetupProblem } from "@/lib/supabase/browser";
 import { SIGNAL_MODES, modeById } from "@/lib/engine/modes";
 import { EXIT_LABEL } from "@/lib/engine/types";
 import { COINS } from "@/lib/coins";
@@ -56,6 +56,7 @@ export default function Console() {
     return (
       <div className="wrap">
         <div className="ttl"><div><h1>Owner console</h1><p>Members, signals, strategies, notifications and the community.</p></div></div>
+        {supabaseSetupProblem && <p className="notice dn" style={{ marginBottom: 12 }}><b>Supabase setting problem:</b> {supabaseSetupProblem} Fix it in Vercel → Settings → Environment Variables, then Redeploy.</p>}
         <p className="notice">
           <b>Test mode.</b> The console needs the database. Follow step 2 of SETUP.md to connect Supabase, then sign up on the home page. The first person to sign
           up becomes the owner, so do it yourself first.

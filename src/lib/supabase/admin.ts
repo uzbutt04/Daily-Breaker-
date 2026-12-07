@@ -1,12 +1,17 @@
 import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { cleanKey, cleanUrl } from "./env";
 
 /** Server-only client with full access. Uses SUPABASE_SERVICE_ROLE_KEY, which must never reach the browser. */
 export function adminClient(): SupabaseClient | null {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = cleanUrl(process.env.NEXT_PUBLIC_SUPABASE_URL);
+  const key = cleanKey(process.env.SUPABASE_SERVICE_ROLE_KEY);
   if (!url || !key) return null;
-  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  try {
+    return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  } catch {
+    return null;
+  }
 }
 
 /** Checks a signed-in user's access token and returns their profile. */
