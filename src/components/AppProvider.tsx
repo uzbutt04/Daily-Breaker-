@@ -45,6 +45,8 @@ interface AppState {
   unread: number;
   markRead: () => void;
   refreshProfile: () => Promise<void>;
+  /** plain-words reason the account couldn't be loaded, if any */
+  accountProblem: string | null;
   signOut: () => Promise<void>;
 }
 
@@ -68,6 +70,7 @@ export default function AppProvider({ children }: { children: React.ReactNode })
   const [ready, setReady] = useState(!supabaseReady);
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [accountProblem, setAccountProblem] = useState<string | null>(null);
   const [prices, setPrices] = useState<Record<string, number>>({});
   const [open24, setOpen24] = useState<Record<string, number>>({});
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -121,18 +124,23 @@ export default function AppProvider({ children }: { children: React.ReactNode })
       return;
     }
     // the server route also creates a missing profile and fixes a missing owner
+    let problem: string | null = null;
     try {
       const r = await fetch("/api/me", { method: "POST", headers: { authorization: `Bearer ${s.access_token}` }, cache: "no-store" });
-      if (r.ok) {
-        const j = await r.json();
-        if (j.profile) {
-          setProfile(j.profile as Profile);
-          return;
-        }
+      const j = await r.json().catch(() => ({}));
+      if (j.profile) {
+        setProfile(j.profile as Profile);
+        setAccountProblem(null);
+        return;
       }
-    } catch {}
-    const { data } = await c.from("profiles").select("*").eq("id", s.user.id).maybeSingle();
+      problem = j.problem ?? `Account check failed (HTTP ${r.status}).`;
+    } catch (e) {
+      problem = `Account check could not reach the server: ${String(e)}`;
+    }
+    const { data, error } = await c.from("profiles").select("*").eq("id", s.user.id).maybeSingle();
     setProfile((data as Profile) ?? null);
+    setAccountProblem(data ? null : problem + (error ? ` / ${error.message}` : ""));
+    if (!data) console.warn("[Daily Breaker] account problem:", problem, error);
   }, []);
 
   // re-read the role/plan when the tab comes back into view, and every 2 minutes
@@ -212,6 +220,7 @@ export default function AppProvider({ children }: { children: React.ReactNode })
       unread,
       markRead: () => setUnread(0),
       refreshProfile: () => loadProfile(session),
+      accountProblem,
       signOut: async () => {
         try {
           await sb()?.auth.signOut({ scope: "local" });
@@ -227,7 +236,7 @@ export default function AppProvider({ children }: { children: React.ReactNode })
         window.location.href = "/";
       },
     }),
-    [ready, session, profile, prices, open24, toast, notes, unread, loadProfile],
+    [ready, session, profile, accountProblem, prices, open24, toast, notes, unread, loadProfile],
   );
 
   return (

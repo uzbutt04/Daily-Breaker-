@@ -41,7 +41,7 @@ const NAV = [
 
 export function Header() {
   const path = usePathname();
-  const { session, profile, isOwner, testMode, notes, unread, markRead, signOut } = useApp();
+  const { session, profile, isOwner, testMode, notes, unread, markRead, signOut, accountProblem } = useApp();
   const [clock, setClock] = useState("");
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -148,8 +148,11 @@ export function Header() {
               <b>{profile?.name ?? session.user.email?.split("@")[0] ?? "Member"}</b>
               <div className="mut" style={{ fontSize: 13 }}>{profile?.email ?? session.user.email}</div>
               <div style={{ marginTop: 8 }}>
-                <span className="pill gold">{!profile ? "Loading account…" : profile.role === "owner" ? "Owner" : `${profile.plan} · ${profile.status}`}</span>
+                <span className="pill gold">{!profile ? (accountProblem ? "Account problem" : "Loading account…") : profile.role === "owner" ? "Owner" : `${profile.plan} · ${profile.status}`}</span>
               </div>
+              {!profile && accountProblem && (
+                <p className="notice dn" style={{ fontSize: 12, margin: "8px 0 0" }}>{accountProblem}</p>
+              )}
               {profile && profile.status === "Trial" && profile.role !== "owner" && (
                 <p className="mut" style={{ fontSize: 13, margin: "8px 0 0" }}>
                   Trial {Date.parse(profile.trial_ends_at) > Date.now() ? `ends ${new Date(profile.trial_ends_at).toLocaleString("en-AU", { weekday: "short", hour: "2-digit", minute: "2-digit" })}` : "has ended"}

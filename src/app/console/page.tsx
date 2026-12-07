@@ -22,7 +22,7 @@ type Tab = (typeof TABS)[number][0];
 const Sw = ({ on, label, onClick }: { on: boolean; label: string; onClick: () => void }) => <button className="sw" role="switch" aria-checked={on} aria-label={label} onClick={onClick} />;
 
 export default function Console() {
-  const { isOwner, testMode, profile, session, toast, prices } = useApp();
+  const { isOwner, testMode, profile, session, toast, prices, accountProblem, refreshProfile } = useApp();
   const c = sb();
   const [tab, setTab] = useState<Tab>("overview");
   const [members, setMembers] = useState<Profile[]>([]);
@@ -67,6 +67,16 @@ export default function Console() {
     return (
       <div className="wrap">
         <p className="notice">Only the owner can open the console.</p>
+        {session && (
+          <div className="card" style={{ marginTop: 12, padding: 16 }}>
+            <b>Account check</b>
+            <p className="mut" style={{ fontSize: 14 }}>
+              Signed in as {session.user.email}. Role: {profile ? profile.role : "no profile found"}.
+            </p>
+            {accountProblem && <p className="notice dn">{accountProblem}</p>}
+            <button className="btn sm" onClick={() => refreshProfile()}>Check again</button>
+          </div>
+        )}
       </div>
     );
 
