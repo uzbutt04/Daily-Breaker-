@@ -122,8 +122,8 @@ Keep it to about 15 coins so each scan finishes in time on the free plan.
 
 ## If something does not work
 
-- **Chart says it could not load prices**: refresh. The app tries Binance futures, then Bybit, then
-  Binance spot data.
+- **Chart says it could not load prices**: refresh. The app tries MEXC futures, then Binance futures, then
+  Bybit, then Binance spot data.
 - **Sign-up says “Email not confirmed”**: turn off “Confirm email” (step 2b).
 - **Scanner says “Not allowed”**: the `key=` in the cron URL must match `CRON_SECRET` exactly.
 - **Scanner says Supabase is not set up**: check the three Supabase keys in Vercel, then Redeploy.

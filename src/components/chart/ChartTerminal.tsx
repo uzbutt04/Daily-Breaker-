@@ -5,13 +5,13 @@ import { createChart, CrosshairMode, type IChartApi, type ISeriesApi, type Serie
 import type { Candle, ModeId, Tf } from "@/lib/engine/types";
 import { TF_MS } from "@/lib/engine/types";
 import { defaultModeForTf, MODES, modeById } from "@/lib/engine/modes";
-import { fetchCandles, streamKline, currentSource } from "@/lib/market";
+import { fetchCandles, streamKline, type Source } from "@/lib/market";
 import { coinBySym } from "@/lib/coins";
 import { fmt, prec } from "@/lib/format";
 import { useApp } from "../AppProvider";
 import { strategySvg } from "./overlay";
 import { COLORS, ICON, shapeSvg, TOOLS, type Drawing, type Pt, type ToolId } from "./drawings";
-import { useStrategy } from "./useStrategy";
+import { useStrategy, type Sides } from "./useStrategy";
 import SidePanel from "./SidePanel";
 import SymbolModal from "./SymbolModal";
 import AlertModal from "./AlertModal";
@@ -71,6 +71,7 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
   const [indOpen, setIndOpen] = useState(false);
   const [symOpen, setSymOpen] = useState<null | "chart" | "wl">(null);
   const [alertOpen, setAlertOpen] = useState(false);
+  const [src, setSrc] = useState<Source | null>(null);
   const [msg, setMsg] = useState<string | null>("Loading chart…");
   const [legendBar, setLegendBar] = useState<Candle | null>(null);
   const [tool, setTool] = useState<ToolId>("cursor");
@@ -108,7 +109,16 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
     if (modeAuto) setModeId(defaultModeForTf(tf));
   }, [tf, modeAuto]);
 
-  const strat = useStrategy(sym, access && ind.db, prices[sym] ?? lastPrice);
+  const [sides, setSidesS] = useState<Sides>("both");
+  useEffect(() => {
+    const v = localStorage.getItem("db.sides");
+    if (v === "short" || v === "long" || v === "both") setSidesS(v);
+  }, []);
+  const setSides = (v: Sides) => {
+    setSidesS(v);
+    localStorage.setItem("db.sides", v);
+  };
+  const strat = useStrategy(sym, access && ind.db, prices[sym] ?? lastPrice, sides);
   const result = strat.results[modeId] ?? null;
   const dl = useMemo(() => drawings[sym] ?? [], [drawings, sym]);
   const setDl = useCallback(
@@ -236,8 +246,9 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
     let stop = () => {};
     setMsg("Loading chart…");
     fetchCandles(sym, tf, tf === "1M" ? 200 : 1000)
-      .then(({ candles }) => {
+      .then(({ candles, source }) => {
         if (dead) return;
+        setSrc(source);
         bars.current = candles;
         setLastPrice(candles[candles.length - 1]?.c ?? null);
         setMsg(null);
@@ -552,7 +563,7 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
         </div>
         <div className="cfoot">
           <span className="mock livebadge" style={{ paddingLeft: 0 }}>
-            Live prices from {currentSource() === "bybit" ? "Bybit" : currentSource() === "binance-spot" ? "Binance (spot)" : "Binance futures"}. Times in your time zone.
+            Live prices from {src === "mexc" ? "MEXC futures" : src === "bybit" ? "Bybit" : src === "binance-spot" ? "Binance (spot)" : "Binance futures"}. Times in your time zone.
           </span>
           <span className="mut">Pick a tool on the left, then drag on the chart. Click a drawing to select it, Delete to remove.</span>
         </div>
@@ -579,6 +590,8 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
         onPick={(s) => setSym(s)}
         onAdd={() => setSymOpen("wl")}
         tf={tf}
+        sides={sides}
+        setSides={setSides}
       />
       {symOpen && (
         <SymbolModal

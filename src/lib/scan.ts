@@ -34,7 +34,7 @@ async function pool<T>(items: T[], n: number, fn: (x: T) => Promise<void>) {
   );
 }
 
-export async function runScan(modes: ModeId[] = SIGNAL_MODES, coins = scanCoins()): Promise<ScanResult> {
+export async function runScan(modes: ModeId[] = SIGNAL_MODES, coins = scanCoins(), sides: "short" | "long" | "both" = "short"): Promise<ScanResult> {
   const errors: string[] = [];
   const signals: Signal[] = [];
   const setups: Setup[] = [];
@@ -66,7 +66,7 @@ export async function runScan(modes: ModeId[] = SIGNAL_MODES, coins = scanCoins(
       for (const id of modes) {
         const mode = modeById(id);
         const ltf = closedOnly(data[mode.ltf], mode.ltf);
-        const res = runDailyBreak(mode, { ltf, htf: data[mode.htf], daily, btcDaily, symbol: sym });
+        const res = runDailyBreak(mode, { ltf, htf: data[mode.htf], daily, btcDaily, symbol: sym }, { shorts: sides !== "long", longs: sides !== "short" });
         for (const t of res.trades) if (t.ok) signals.push(tradeToSignal(sym, id, t));
         for (const g of res.getReadys) if (g.outcome === "waiting" && g.score.ok) setups.push(getReadyToSetup(sym, id, g));
       }

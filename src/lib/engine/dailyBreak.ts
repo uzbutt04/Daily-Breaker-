@@ -586,28 +586,34 @@ export function liveR(tr: Trade, price: number) {
 }
 
 function pickStatus(mode: ModeCfg, active: ZoneRt[], trades: TradeRt[], grs: GetReadyEvent[], price: number | null): ModeStatus {
-  const open = [...trades].reverse().find((t) => t.closeT === null && t.ok);
-  if (open) {
-    const r = price !== null ? liveR(open, price) : 0;
-    const side = open.side === -1 ? "short" : "long";
+  // like the script's dashboard: an open trade (even one the filters skipped) comes first,
+  // then get ready, then in zone, then the nearest waiting zone
+  const SIDE = (s: number) => (s === -1 ? "SHORT" : "LONG");
+  const closed = trades.filter((t) => t.closeT !== null && t.resultR !== null);
+  const lc = closed.length ? closed.reduce((a, b) => (b.closeT! > a.closeT! ? b : a)) : null;
+  const last = lc ? { r: lc.resultR!, t: lc.closeT! } : undefined;
+  const openT = [...trades].reverse().find((t) => t.closeT === null);
+  if (openT) {
+    const r = price !== null ? liveR(openT, price) : 0;
     return {
       kind: "trade",
-      side: open.side,
-      text: open.hit1T !== null ? `active ${side} · TP1 hit, stop at entry` : `active ${side}`,
-      trade: stripTrade(open),
+      side: openT.side,
+      text: `${SIDE(openT.side)} ${openT.ok ? "ACTIVE" : "(filtered)"}${openT.hit1T !== null ? " · TP1 ✓, stop at entry" : ""}`,
+      trade: stripTrade(openT),
       liveR: r,
+      filtered: !openT.ok,
     };
   }
   const gr = active.filter((z) => z.state === "getReady");
   if (gr.length) {
     const z = gr[gr.length - 1];
     const g = grs[z.grIndex];
-    return { kind: "getReady", side: z.side, text: `get ready · ${z.side === -1 ? "short" : "long"} at retest`, getReady: g, zone: stripZone(z) };
+    return { kind: "getReady", side: z.side, text: g && !g.score.ok ? "get ready (filtered)" : `GET READY ${SIDE(z.side)}`, getReady: g, zone: stripZone(z), filtered: g ? !g.score.ok : false };
   }
   const inz = active.filter((z) => z.state === "inZone");
   if (inz.length) {
     const z = inz[inz.length - 1];
-    return { kind: "inZone", side: z.side, text: `in zone · watch ${mode.ltfName} rejection`, zone: stripZone(z) };
+    return { kind: "inZone", side: z.side, text: `in zone · ${SIDE(z.side)}`, zone: stripZone(z), last };
   }
   const w = active.filter((z) => z.state === "waiting");
   if (w.length) {
@@ -615,9 +621,9 @@ function pickStatus(mode: ModeCfg, active: ZoneRt[], trades: TradeRt[], grs: Get
     if (price !== null) {
       for (const z of w) if (Math.abs(price - (z.lo + z.hi) / 2) < Math.abs(price - (best.lo + best.hi) / 2)) best = z;
     }
-    return { kind: "waiting", side: best.side, text: "waiting for price", zone: stripZone(best) };
+    return { kind: "waiting", side: best.side, text: `waiting · ${SIDE(best.side)}`, zone: stripZone(best), last };
   }
-  return { kind: "none", side: 0, text: "no setup" };
+  return { kind: "none", side: 0, text: "no setup", last };
 }
 
 export function zoneStatusText(z: Zone | null, ltfName: string): string {

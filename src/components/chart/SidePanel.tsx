@@ -5,10 +5,11 @@ import type { EngineResult, ModeId, Tf } from "@/lib/engine/types";
 import { MODES } from "@/lib/engine/modes";
 import { liveR, scoreLabel, scoreLines, tradeStatusText, zoneStatusText } from "@/lib/engine/dailyBreak";
 import { COINS, coinBySym } from "@/lib/coins";
-import { fmt, plain, signedPct, tStr, usd } from "@/lib/format";
+import { ago, fmt, plain, signedPct, tStr, usd } from "@/lib/format";
 import { useApp } from "../AppProvider";
 import { Lv4, copy } from "../SignalBits";
 import { alertText, useAlerts } from "./useAlerts";
+import type { Sides } from "./useStrategy";
 
 const DEFAULT_WL = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "AVAXUSDT", "LINKUSDT", "DOGEUSDT"];
 
@@ -25,6 +26,8 @@ interface Props {
   onPick: (s: string) => void;
   onAdd: () => void;
   tf: Tf;
+  sides: Sides;
+  setSides: (s: Sides) => void;
 }
 
 const Row = ({ a, b, cl }: { a: string; b: React.ReactNode; cl?: string }) => (
@@ -63,8 +66,8 @@ export default function SidePanel(p: Props) {
 
   const r = p.results[p.modeId];
   const st = r?.status;
-  const tr = st?.trade;
-  const gr = st?.getReady;
+  const tr = st && !st.filtered ? st.trade : undefined;
+  const gr = st && !st.filtered ? st.getReady : undefined;
   const levels = tr ? { entry: tr.entry, stop: tr.stop, tp1: tr.tp1, tp2: tr.tp2, split: tr.split } : gr ? { entry: gr.level, stop: gr.stop, tp1: gr.tp1, tp2: gr.tp2, split: gr.tp1 !== gr.tp2 } : null;
   const lastSig = r ? [...r.trades].reverse()[0] : undefined;
   const lastOk = r ? [...r.trades].reverse().find((t) => t.ok) : undefined;
@@ -129,6 +132,19 @@ export default function SidePanel(p: Props) {
                 </button>
               ))}
             </div>
+            <div className="modepick" role="group" aria-label="Directions" style={{ marginTop: -4 }}>
+              {(
+                [
+                  ["short", "Shorts"],
+                  ["long", "Longs"],
+                  ["both", "Both"],
+                ] as const
+              ).map(([v, l]) => (
+                <button key={v} aria-pressed={p.sides === v} onClick={() => p.setSides(v)} title={v === "long" ? "Your script tested longs at 39%, so it has them off by default" : undefined}>
+                  {l}
+                </button>
+              ))}
+            </div>
             {p.loading && !r ? (
               <p className="mut" style={{ margin: 0, fontSize: 14 }}>
                 <span className="spin" /> Running the strategy on live candles…
@@ -187,22 +203,42 @@ export default function SidePanel(p: Props) {
               const s = p.results[m.id]?.status;
               const icon = !s ? "·" : s.kind === "trade" ? "●" : s.kind === "getReady" ? "◐" : s.kind === "inZone" ? "○" : "·";
               const live = s?.trade && p.price !== null ? liveR(s.trade, p.price) : null;
+              const z = s?.zone;
+              const away = z && p.price ? Math.max(0, (s!.side === -1 ? z.lo - p.price : p.price - z.hi) / p.price) * 100 : null;
+              const detail = !s
+                ? ""
+                : s.kind === "trade" && s.trade
+                  ? `entry ${fmt(s.trade.entry)} · SL ${s.trade.hit1T !== null ? "BE" : fmt(s.trade.stop)} · ${scoreLabel(s.trade.score)}`
+                  : s.kind === "getReady" && s.getReady
+                    ? `limit ${fmt(s.getReady.level)} · SL ${fmt(s.getReady.stop)} · ${scoreLabel(s.getReady.score)}`
+                    : [
+                        z ? `zone ${fmt(z.lo)}–${fmt(z.hi)}` : "",
+                        s.kind === "inZone" ? `watching ${m.ltfName} rejection` : away !== null && s.kind === "waiting" ? `${away.toFixed(2)}% away` : "",
+                        s.last ? `last ${s.last.r > 0 ? "✓ +" : s.last.r < 0 ? "✗ " : ""}${s.last.r.toFixed(1)}R ${ago(s.last.t)}` : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ");
               return (
                 <button
                   key={m.id}
                   onClick={() => p.setModeId(m.id)}
-                  style={{ display: "grid", gridTemplateColumns: "86px 14px minmax(0,1fr) auto", gap: 6, alignItems: "center", fontSize: 12.5, padding: "4px 0", width: "100%", background: "none", border: 0, textAlign: "left" }}
+                  style={{ display: "grid", gridTemplateColumns: "86px 14px minmax(0,1fr) auto", gap: 6, alignItems: "start", fontSize: 12.5, padding: "4px 0", width: "100%", background: "none", border: 0, textAlign: "left" }}
                 >
                   <span>{m.name}</span>
-                  <span className={icon === "●" ? (s?.side === -1 ? "dn" : "up") : "mut"} style={icon === "◐" ? { color: "var(--gold)" } : undefined}>{icon}</span>
-                  <span className="mut">{s ? s.text : p.loading ? "loading…" : "—"}</span>
+                  <span className={icon === "●" && !s?.filtered ? (s?.side === -1 ? "dn" : "up") : "mut"} style={icon === "◐" ? { color: "var(--gold)" } : undefined}>{icon}</span>
+                  <span>
+                    <span className={s && (s.kind === "trade" || s.kind === "getReady") && !s.filtered ? (s.side === -1 ? "dn" : "up") : "mut"}>{s ? s.text : p.loading ? "loading…" : "—"}</span>
+                    {detail && <small className="mut" style={{ display: "block", fontSize: 11 }}>{detail}</small>}
+                  </span>
                   <span className={`mono ${live !== null ? (live >= 0 ? "up" : "dn") : "mut"}`} style={{ fontSize: 11 }}>
                     {live !== null ? `${live >= 0 ? "+" : ""}${live.toFixed(2)}R` : m.visualOnly ? "visual" : ""}
                   </span>
                 </button>
               );
             })}
-            <p className="mock" style={{ margin: "6px 0 0" }}>Worked out live from exchange candles, shorts only (like your script&apos;s defaults).</p>
+            <p className="mock" style={{ margin: "6px 0 0" }}>
+              Worked out live from exchange candles. {p.sides === "short" ? "Shorts only (your script's default)." : p.sides === "long" ? "Longs only." : "Shorts and longs, like your TradingView with “Long setups” on."}
+            </p>
 
             <h3 style={{ marginTop: 18 }}>Position calculator</h3>
             <div className="grid2" style={{ gap: 8 }}>

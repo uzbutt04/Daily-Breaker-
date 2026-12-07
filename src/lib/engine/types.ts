@@ -210,4 +210,8 @@ export interface ModeStatus {
   zone?: Zone;
   /** live R of an open trade */
   liveR?: number;
+  /** true when the score / delta filters said skip */
+  filtered?: boolean;
+  /** last finished trade of this mode (any score), like the script's "last ✓ +1.3R" */
+  last?: { r: number; t: number };
 }

@@ -2,6 +2,8 @@
 // Loads live candles for one coin and runs all five Daily Break modes on them (in the browser).
 import { useEffect, useRef, useState } from "react";
 import type { Candle, EngineResult, ModeId, Tf } from "@/lib/engine/types";
+
+export type Sides = "short" | "long" | "both";
 import { MODES } from "@/lib/engine/modes";
 import { runDailyBreak } from "@/lib/engine/dailyBreak";
 import { closedOnly, fetchCandles } from "@/lib/market";
@@ -16,7 +18,7 @@ async function btcDaily() {
   return candles;
 }
 
-export function useStrategy(sym: string, enabled: boolean, livePrice: number | null) {
+export function useStrategy(sym: string, enabled: boolean, livePrice: number | null, sides: Sides = "both") {
   const [results, setResults] = useState<Partial<Record<ModeId, EngineResult>>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +38,7 @@ export function useStrategy(sym: string, enabled: boolean, livePrice: number | n
         const htf = d.c[m.htf];
         const daily = d.c["1d"];
         if (!ltf || !htf || !daily) continue;
-        out[m.id] = runDailyBreak(m, { ltf: closedOnly(ltf, m.ltf), htf, daily, btcDaily: d.btc, livePrice: priceRef.current ?? undefined, symbol: sym });
+        out[m.id] = runDailyBreak(m, { ltf: closedOnly(ltf, m.ltf), htf, daily, btcDaily: d.btc, livePrice: priceRef.current ?? undefined, symbol: sym }, { shorts: sides !== "long", longs: sides !== "short" });
       }
       setResults(out);
     };
@@ -66,7 +68,7 @@ export function useStrategy(sym: string, enabled: boolean, livePrice: number | n
       dead = true;
       clearInterval(t);
     };
-  }, [sym, enabled]);
+  }, [sym, enabled, sides]);
 
   return { results, loading, error };
 }

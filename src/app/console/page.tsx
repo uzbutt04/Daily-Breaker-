@@ -97,6 +97,7 @@ export default function Console() {
   const paying = members.filter((m) => m.plan !== "Free" && m.status === "Active" && m.role !== "owner");
   const autoMode = (settings.auto_mode as string) ?? "approve";
   const strat = (settings.strategies as Record<string, boolean>) ?? {};
+  const sidesNow = (settings.sides as string) ?? "short";
   const muted = (settings.muted as string[]) ?? [];
 
   return (
@@ -354,7 +355,7 @@ export default function Console() {
                   return (
                     <div key={id}>
                       <div className="grow">
-                        <b>Daily Break · {m.name} · shorts</b>
+                        <b>Daily Break · {m.name} · {sidesNow === "both" ? "shorts + longs" : sidesNow === "long" ? "longs" : "shorts"}</b>
                         <small>{m.htfName} swing-low break → {m.htfName} FVG / order block → {m.ltfName} rejection → retest entry. Score 4+ and 24h delta on your side.</small>
                         <small>{m.tested}</small>
                       </div>
@@ -362,6 +363,25 @@ export default function Console() {
                     </div>
                   );
                 })}
+                <div>
+                  <div className="grow">
+                    <b>Directions for signals</b>
+                    <small>Your script tested shorts at 57% and longs at 39%, so it has longs off by default. Members can still view longs on the chart.</small>
+                  </div>
+                  <div className="modepick" role="group" aria-label="Signal directions" style={{ margin: 0 }}>
+                    {(
+                      [
+                        ["short", "Shorts"],
+                        ["long", "Longs"],
+                        ["both", "Both"],
+                      ] as const
+                    ).map(([v, l]) => (
+                      <button key={v} aria-pressed={sidesNow === v} onClick={() => setSetting("sides", v)}>
+                        {l}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
               <p className="mock">
                 Exit: {EXIT_LABEL.split2R}. Trades run until stop or target (the drawing length no longer closes them). The scanner checks 12 coins (change them with SCAN_COINS in Vercel) every

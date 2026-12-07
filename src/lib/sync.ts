@@ -45,7 +45,8 @@ export async function syncScan() {
   }
 
   const modes = SIGNAL_MODES.filter((m) => strat[m] !== false) as ModeId[];
-  const scan = await runScan(modes);
+  const sides = settings.sides === "long" || settings.sides === "both" ? settings.sides : "short";
+  const scan = await runScan(modes, undefined, sides);
   const log: string[] = [];
 
   // ---------- signals ----------
