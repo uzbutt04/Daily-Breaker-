@@ -19,6 +19,8 @@ interface Props {
   modeId: ModeId;
   setModeId: (m: ModeId) => void;
   results: Partial<Record<ModeId, EngineResult>>;
+  /** the picked mode as drawn on this chart (run on the chart's own candles, like the script) */
+  main: EngineResult | null;
   loading: boolean;
   error: string | null;
   price: number | null;
@@ -64,7 +66,7 @@ export default function SidePanel(p: Props) {
     }
   }, []);
 
-  const r = p.results[p.modeId];
+  const r = p.main ?? p.results[p.modeId];
   const st = r?.status;
   const tr = st && !st.filtered ? st.trade : undefined;
   const gr = st && !st.filtered ? st.getReady : undefined;
@@ -153,9 +155,9 @@ export default function SidePanel(p: Props) {
               <p className="dn" style={{ margin: 0, fontSize: 14 }}>Could not load candles: {p.error}</p>
             ) : r ? (
               <>
-                {r.mode.ltf !== p.tf && (
+                {r.mode.ltf !== p.tf && p.main && p.main !== p.results[p.modeId] && (
                   <p className="mut" style={{ fontSize: 12.5, margin: "0 0 6px" }}>
-                    Tip: this mode enters on the {r.mode.ltfName} chart. Drawings show on any timeframe.
+                    Like your script, this panel and the drawings use this chart&apos;s {p.tf} candles. Switch to {r.mode.ltfName} for this mode&apos;s real entries (the all-modes list below always uses them).
                   </p>
                 )}
                 <Row

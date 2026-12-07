@@ -118,8 +118,8 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
     setSidesS(v);
     localStorage.setItem("db.sides", v);
   };
-  const strat = useStrategy(sym, access && ind.db, prices[sym] ?? lastPrice, sides);
-  const result = strat.results[modeId] ?? null;
+  const strat = useStrategy(sym, access && ind.db, prices[sym] ?? lastPrice, sides, modeId, tf);
+  const result = strat.chart ?? strat.results[modeId] ?? null;
   const dl = useMemo(() => drawings[sym] ?? [], [drawings, sym]);
   const setDl = useCallback(
     (f: (d: Drawing[]) => Drawing[]) =>
@@ -583,6 +583,7 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
           setModeAuto(false);
         }}
         results={strat.results}
+        main={result}
         loading={strat.loading}
         error={strat.error}
         price={prices[sym] ?? lastPrice}

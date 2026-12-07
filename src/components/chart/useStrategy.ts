@@ -2,9 +2,10 @@
 // Loads live candles for one coin and runs all five Daily Break modes on them (in the browser).
 import { useEffect, useRef, useState } from "react";
 import type { Candle, EngineResult, ModeId, Tf } from "@/lib/engine/types";
+import { TF_MS } from "@/lib/engine/types";
 
 export type Sides = "short" | "long" | "both";
-import { MODES } from "@/lib/engine/modes";
+import { MODES, modeById } from "@/lib/engine/modes";
 import { runDailyBreak } from "@/lib/engine/dailyBreak";
 import { closedOnly, fetchCandles } from "@/lib/market";
 
@@ -18,8 +19,14 @@ async function btcDaily() {
   return candles;
 }
 
-export function useStrategy(sym: string, enabled: boolean, livePrice: number | null, sides: Sides = "both") {
+/**
+ * results: every mode on its own entry timeframe (the all-modes list and the signals).
+ * chart: the picked mode run on the chart's own candles, which is what the TradingView script draws
+ * (on a 4h chart in 4H → 1H mode the script looks for rejections on 4h candles).
+ */
+export function useStrategy(sym: string, enabled: boolean, livePrice: number | null, sides: Sides = "both", modeId: ModeId = "D-1h", chartTf: Tf = "1h") {
   const [results, setResults] = useState<Partial<Record<ModeId, EngineResult>>>({});
+  const [chart, setChart] = useState<EngineResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const data = useRef<{ sym: string; c: Partial<Record<Tf, Candle[]>>; btc: Candle[] } | null>(null);
@@ -33,23 +40,32 @@ export function useStrategy(sym: string, enabled: boolean, livePrice: number | n
       const d = data.current;
       if (!d || d.sym !== sym) return;
       const out: Partial<Record<ModeId, EngineResult>> = {};
+      const sideOpts = { shorts: sides !== "long", longs: sides !== "short" };
       for (const m of MODES) {
         const ltf = d.c[m.ltf];
         const htf = d.c[m.htf];
         const daily = d.c["1d"];
         if (!ltf || !htf || !daily) continue;
-        out[m.id] = runDailyBreak(m, { ltf: closedOnly(ltf, m.ltf), htf, daily, btcDaily: d.btc, livePrice: priceRef.current ?? undefined, symbol: sym }, { shorts: sides !== "long", longs: sides !== "short" });
+        out[m.id] = runDailyBreak(m, { ltf: closedOnly(ltf, m.ltf), htf, daily, btcDaily: d.btc, livePrice: priceRef.current ?? undefined, symbol: sym }, sideOpts);
       }
       setResults(out);
+      const m = modeById(modeId);
+      const own = d.c[chartTf];
+      if (chartTf !== m.ltf && own && d.c[m.htf] && d.c["1d"] && TF_MS[chartTf] <= TF_MS[m.htf]) {
+        setChart(runDailyBreak(m, { ltf: closedOnly(own, chartTf), htf: d.c[m.htf]!, daily: d.c["1d"]!, btcDaily: d.btc, livePrice: priceRef.current ?? undefined, symbol: sym }, sideOpts));
+      } else setChart(out[modeId] ?? null);
     };
     const load = async (first: boolean) => {
       if (first) {
         setLoading(true);
         setResults({});
+        setChart(null);
       }
       try {
         const tfs = Object.keys(COUNT) as Tf[];
-        const [btc, ...rows] = await Promise.all([btcDaily(), ...tfs.map((tf) => fetchCandles(sym, tf, COUNT[tf]!).then((r) => r.candles))]);
+        const cnt = (tf: Tf) => Math.max(COUNT[tf] ?? 0, tf === chartTf ? 1000 : 0);
+        if (!tfs.includes(chartTf) && TF_MS[chartTf] <= TF_MS["1d"]) tfs.push(chartTf);
+        const [btc, ...rows] = await Promise.all([btcDaily(), ...tfs.map((tf) => fetchCandles(sym, tf, cnt(tf)).then((r) => r.candles))]);
         if (dead) return;
         const c: Partial<Record<Tf, Candle[]>> = {};
         tfs.forEach((tf, i) => (c[tf] = rows[i]));
@@ -68,7 +84,7 @@ export function useStrategy(sym: string, enabled: boolean, livePrice: number | n
       dead = true;
       clearInterval(t);
     };
-  }, [sym, enabled, sides]);
+  }, [sym, enabled, sides, modeId, chartTf]);
 
-  return { results, loading, error };
+  return { results, chart, loading, error };
 }
