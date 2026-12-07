@@ -120,9 +120,38 @@ export default function AppProvider({ children }: { children: React.ReactNode })
       setProfile(null);
       return;
     }
-    const { data } = await c.from("profiles").select("*").eq("id", s.user.id).single();
+    // the server route also creates a missing profile and fixes a missing owner
+    try {
+      const r = await fetch("/api/me", { method: "POST", headers: { authorization: `Bearer ${s.access_token}` }, cache: "no-store" });
+      if (r.ok) {
+        const j = await r.json();
+        if (j.profile) {
+          setProfile(j.profile as Profile);
+          return;
+        }
+      }
+    } catch {}
+    const { data } = await c.from("profiles").select("*").eq("id", s.user.id).maybeSingle();
     setProfile((data as Profile) ?? null);
   }, []);
+
+  // re-read the role/plan when the tab comes back into view, and every 2 minutes
+  const sessionRef = useRef<Session | null>(null);
+  sessionRef.current = session;
+  useEffect(() => {
+    if (!supabaseReady) return;
+    const again = () => {
+      if (document.visibilityState === "visible" && sessionRef.current) loadProfile(sessionRef.current);
+    };
+    document.addEventListener("visibilitychange", again);
+    window.addEventListener("focus", again);
+    const t = setInterval(again, 120_000);
+    return () => {
+      document.removeEventListener("visibilitychange", again);
+      window.removeEventListener("focus", again);
+      clearInterval(t);
+    };
+  }, [loadProfile]);
 
   // sign-in state
   useEffect(() => {
@@ -184,8 +213,18 @@ export default function AppProvider({ children }: { children: React.ReactNode })
       markRead: () => setUnread(0),
       refreshProfile: () => loadProfile(session),
       signOut: async () => {
-        await sb()?.auth.signOut();
+        try {
+          await sb()?.auth.signOut({ scope: "local" });
+        } catch {
+          /* still clear below */
+        }
+        try {
+          for (const k of Object.keys(localStorage)) if (k.startsWith("sb-")) localStorage.removeItem(k);
+        } catch {}
+        setSession(null);
         setProfile(null);
+        setNotes([]);
+        window.location.href = "/";
       },
     }),
     [ready, session, profile, prices, open24, toast, notes, unread, loadProfile],

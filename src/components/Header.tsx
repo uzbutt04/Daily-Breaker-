@@ -111,7 +111,7 @@ export function Header() {
         )}
         {session ? (
           <button className="avatar" title={profile?.email ?? ""} style={{ cursor: "pointer" }} onClick={(e) => { e.stopPropagation(); setMenu(!menu); setOpen(false); }}>
-            {(profile?.name ?? "U").slice(0, 1).toUpperCase()}
+            {(profile?.name ?? session.user.email ?? "U").slice(0, 1).toUpperCase()}
           </button>
         ) : testMode ? (
           <span className="pill gold" title="Accounts turn on once Supabase is connected">Test mode</span>
@@ -142,21 +142,21 @@ export function Header() {
             )}
           </div>
         )}
-        {menu && profile && (
+        {menu && session && (
           <div className="pop" style={{ right: 0, top: 52, width: 260 }}>
             <div style={{ padding: 6 }}>
-              <b>{profile.name}</b>
-              <div className="mut" style={{ fontSize: 13 }}>{profile.email}</div>
+              <b>{profile?.name ?? session.user.email?.split("@")[0] ?? "Member"}</b>
+              <div className="mut" style={{ fontSize: 13 }}>{profile?.email ?? session.user.email}</div>
               <div style={{ marginTop: 8 }}>
-                <span className="pill gold">{profile.role === "owner" ? "Owner" : `${profile.plan} · ${profile.status}`}</span>
+                <span className="pill gold">{!profile ? "Loading account…" : profile.role === "owner" ? "Owner" : `${profile.plan} · ${profile.status}`}</span>
               </div>
-              {profile.status === "Trial" && profile.role !== "owner" && (
+              {profile && profile.status === "Trial" && profile.role !== "owner" && (
                 <p className="mut" style={{ fontSize: 13, margin: "8px 0 0" }}>
                   Trial {Date.parse(profile.trial_ends_at) > Date.now() ? `ends ${new Date(profile.trial_ends_at).toLocaleString("en-AU", { weekday: "short", hour: "2-digit", minute: "2-digit" })}` : "has ended"}
                 </p>
               )}
             </div>
-            <button className="btn sm ghost" style={{ width: "100%", marginTop: 6 }} onClick={() => signOut()}>
+            <button className="btn sm ghost" style={{ width: "100%", marginTop: 6 }} onClick={(e) => { e.stopPropagation(); setMenu(false); signOut(); }}>
               Sign out
             </button>
           </div>
