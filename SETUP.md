@@ -127,3 +127,13 @@ Keep it to about 15 coins so each scan finishes in time on the free plan.
 - **Sign-up says “Email not confirmed”**: turn off “Confirm email” (step 2b).
 - **Scanner says “Not allowed”**: the `key=` in the cron URL must match `CRON_SECRET` exactly.
 - **Scanner says Supabase is not set up**: check the three Supabase keys in Vercel, then Redeploy.
+
+## Updating after the December redesign (Pine Editor and indicator switches)
+
+The redesign adds one table (`scripts`, for your own Pine-style indicators) and two settings
+(`indicator_access`, `mode_access`). Run the database file once more so they exist:
+
+1. Supabase → SQL Editor → New query.
+2. Paste the whole of [`supabase/schema.sql`](supabase/schema.sql) and click **Run**. Running it again is safe; nothing you already have is deleted.
+
+Until you do this, the chart still works, but saving a script in the Pine Editor shows "The scripts table is missing".

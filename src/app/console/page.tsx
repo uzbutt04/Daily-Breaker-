@@ -10,12 +10,15 @@ import { COINS } from "@/lib/coins";
 import { fmt, plain, signedR, tStr, ago } from "@/lib/format";
 import { rowToSignal, type Signal } from "@/lib/signal";
 import { SideP } from "@/components/SignalBits";
+import { useIndicatorLib } from "@/lib/indicators";
+import { MODES } from "@/lib/engine/modes";
 
 const TABS = [
   ["overview", "Overview"],
   ["members", "Members"],
   ["signals", "Signals"],
   ["strategies", "Strategies"],
+  ["access", "Indicators & modes"],
   ["notify", "Notifications"],
   ["community", "Community"],
 ] as const;
@@ -34,6 +37,7 @@ export default function Console() {
   const [chans, setChans] = useState<{ id: string; name: string; description: string; read_only: boolean }[]>([]);
   const [q, setQ] = useState("");
   const [scanBusy, setScanBusy] = useState(false);
+  const lib = useIndicatorLib(true);
 
   const reload = useCallback(async () => {
     if (!c) return;
@@ -378,6 +382,57 @@ export default function Console() {
               </p>
               <div className="panel" style={{ padding: 16, maxWidth: 560 }}>
                 <StrategyForm value={sigOpts} onChange={(v) => setSetting("signal_opts", cleanSettings(v))} />
+              </div>
+            </div>
+          )}
+
+          {tab === "access" && (
+            <div className="apane on">
+              <h2>Indicators &amp; modes</h2>
+              <p className="mut" style={{ fontSize: 14, margin: 0 }}>
+                Choose what shows on the chart. <b>Me</b> = in your own list. <b>Members</b> = members can add it. Write your own indicators in the Pine Editor on the Live chart page.
+              </p>
+              <div className="panel list">
+                <div style={{ fontSize: 12, color: "var(--mut)", textTransform: "uppercase", letterSpacing: ".08em" }}>
+                  <div className="grow">Daily Break modes (timeframes)</div>
+                  <span style={{ width: 66, textAlign: "center" }}>Me</span>
+                  <span style={{ width: 66, textAlign: "center" }}>Members</span>
+                </div>
+                {MODES.map((m) => {
+                  const a = lib.modeOf(m.id);
+                  return (
+                    <div key={m.id}>
+                      <div className="grow"><b>{m.name}</b><small>{m.htfName} zones, {m.ltfName} entries · {m.tested}</small></div>
+                      <span style={{ width: 66, textAlign: "center" }}><Sw on={a.owner} label={`${m.name} for me`} onClick={() => lib.setModeFor(m.id, "owner", !a.owner)} /></span>
+                      <span style={{ width: 66, textAlign: "center" }}><Sw on={a.members} label={`${m.name} for members`} onClick={() => lib.setModeFor(m.id, "members", !a.members)} /></span>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="mock" style={{ margin: 0 }}>This only changes what people see on the chart. Which modes the scanner sends as signals is set in the Strategies tab.</p>
+              <div className="panel list">
+                <div style={{ fontSize: 12, color: "var(--mut)", textTransform: "uppercase", letterSpacing: ".08em" }}>
+                  <div className="grow">Indicators</div>
+                  <span style={{ width: 66, textAlign: "center" }}>Me</span>
+                  <span style={{ width: 66, textAlign: "center" }}>Members</span>
+                </div>
+                {lib.catalog.map((c) => {
+                  const a = lib.accessOf(c.key);
+                  const set = async (who: "owner" | "members", on: boolean) => {
+                    const err = await lib.setAccessFor(c.key, who, on);
+                    if (err) toast("Could not save", err);
+                  };
+                  return (
+                    <div key={c.key}>
+                      <div className="grow">
+                        <b>{c.name}</b> {c.kind === "script" && <span className="pill gold">your script</span>}
+                        <small>{c.about}</small>
+                      </div>
+                      <span style={{ width: 66, textAlign: "center" }}><Sw on={a.owner} label={`${c.name} for me`} onClick={() => set("owner", !a.owner)} /></span>
+                      <span style={{ width: 66, textAlign: "center" }}><Sw on={a.members} label={`${c.name} for members`} onClick={() => set("members", !a.members)} /></span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
