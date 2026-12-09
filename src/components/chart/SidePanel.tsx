@@ -30,6 +30,8 @@ interface Props {
   tf: Tf;
   sides: Sides;
   setSides: (s: Sides) => void;
+  /** Daily Break modes the owner allows for this viewer */
+  modes?: ModeId[];
 }
 
 const Row = ({ a, b, cl }: { a: string; b: React.ReactNode; cl?: string }) => (
@@ -128,7 +130,7 @@ export default function SidePanel(p: Props) {
         ) : (
           <>
             <div className="modepick" role="group" aria-label="Strategy mode">
-              {MODES.map((m) => (
+              {MODES.filter((m) => !p.modes || p.modes.includes(m.id)).map((m) => (
                 <button key={m.id} aria-pressed={m.id === p.modeId} onClick={() => p.setModeId(m.id)} title={m.tested}>
                   {m.name}
                 </button>
@@ -201,7 +203,7 @@ export default function SidePanel(p: Props) {
             ) : null}
 
             <h3 style={{ marginTop: 18 }}>All modes</h3>
-            {MODES.map((m) => {
+            {MODES.filter((m) => !p.modes || p.modes.includes(m.id)).map((m) => {
               const s = p.results[m.id]?.status;
               const icon = !s ? "·" : s.kind === "trade" ? "●" : s.kind === "getReady" ? "◐" : s.kind === "inZone" ? "○" : "·";
               const live = s?.trade && p.price !== null ? liveR(s.trade, p.price) : null;

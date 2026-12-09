@@ -12,6 +12,13 @@ import { useApp } from "../AppProvider";
 import { strategySvg } from "./overlay";
 import { applyHandle, COLORS, finishPts, ICON, migrate, newId, POINTS, shapeSvg, SVG_DEFS, toolName, type Drawing, type LineStyle, type Pt, type ToolId } from "./drawings";
 import Toolbar from "./Toolbar";
+import IndPane from "./IndPane";
+import PineEditor from "./PineEditor";
+import IndicatorsTab from "./IndicatorsTab";
+import { clearPine, drawPine, type Drawn } from "./pineRender";
+import { PineError, runPine, type RunOut } from "@/lib/pine/run";
+import { builtinByKey } from "@/lib/pine/library";
+import { indKey, useIndicatorLib } from "@/lib/indicators";
 import { useAlerts, type Alert } from "./useAlerts";
 import { useStrategy, type Sides } from "./useStrategy";
 import StrategyForm from "../StrategyForm";
@@ -23,26 +30,26 @@ import AlertModal from "./AlertModal";
 const TFS: Tf[] = ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "1w", "1M"];
 const TF_LABEL: Partial<Record<Tf, string>> = { "1d": "1D", "1w": "1W", "1M": "1M" };
 const C = { bg: "#07080E", grid: "#11141E", up: "#2ED6A0", dn: "#FF5C72", gold: "#E7C26B" };
-const IND: [keyof Ind, string][] = [
-  ["db", "Daily Break signals and levels"],
-  ["hist", "Show all past Daily Break setups"],
-  ["ema20", "EMA 20"],
-  ["ema50", "EMA 50"],
-  ["ema200", "EMA 200"],
-  ["bb", "Bollinger Bands"],
-  ["vwap", "VWAP"],
-  ["vol", "Volume"],
-];
 interface Ind {
   db: boolean;
   hist: boolean;
-  ema20: boolean;
-  ema50: boolean;
-  ema200: boolean;
-  bb: boolean;
-  vwap: boolean;
   vol: boolean;
 }
+interface Active {
+  uid: string;
+  key: string;
+  inputs: Record<string, unknown>;
+  hidden?: boolean;
+}
+const DEFAULT_ACTIVE: Active[] = [
+  { uid: "e20", key: "builtin:ema", inputs: { Length: 20, Colour: "#F5DA97" } },
+  { uid: "e50", key: "builtin:ema", inputs: { Length: 50, Colour: "#7AA7FF" } },
+];
+const PINE_TF: Record<Tf, string> = { "1m": "1", "3m": "3", "5m": "5", "15m": "15", "30m": "30", "1h": "60", "2h": "120", "4h": "240", "6h": "360", "12h": "720", "1d": "D", "1w": "W", "1M": "M" };
+const toHex = (c: unknown) => {
+  const m = typeof c === "string" ? /rgba?\((\d+),(\d+),(\d+)/.exec(c) : null;
+  return m ? "#" + [m[1], m[2], m[3]].map((x) => (+x).toString(16).padStart(2, "0")).join("") : typeof c === "string" && c.startsWith("#") ? c.slice(0, 7) : "#E7C26B";
+};
 type CType = "candles" | "hollow" | "bars" | "line" | "area";
 
 const load = <T,>(k: string, d: T): T => {
@@ -65,14 +72,21 @@ const save = (k: string, v: unknown) => {
 const tzShift = () => -new Date().getTimezoneOffset() * 60;
 
 export default function ChartTerminal({ initialSym, initialMode }: { initialSym?: string; initialMode?: string }) {
-  const { prices, access, session, testMode, toast } = useApp();
+  const { prices, access, session, testMode, toast, isOwner } = useApp();
+  const owner = isOwner || testMode;
+  const lib = useIndicatorLib(owner);
   const [sym, setSym] = useState(initialSym || "ETHUSDT");
   const [tf, setTf] = useState<Tf>("1h");
   const [ctype, setCtype] = useState<CType>("candles");
-  const [ind, setInd] = useState<Ind>({ db: true, hist: false, ema20: true, ema50: true, ema200: false, bb: false, vwap: false, vol: true });
+  const [ind, setInd] = useState<Ind>({ db: true, hist: false, vol: true });
+  const [active, setActive] = useState<Active[]>(DEFAULT_ACTIVE);
+  const [dock, setDock] = useState<null | "ind" | "pine">(null);
+  const [editOpen, setEditOpen] = useState<string | null>(null);
+  const [setInp, setSetInp] = useState<string | null>(null);
+  const [barsVer, setBarsVer] = useState(0);
+  const [seriesVer, setSeriesVer] = useState(0);
   const [modeId, setModeId] = useState<ModeId>((MODES.find((m) => m.id === initialMode)?.id as ModeId) ?? "D-1h");
   const [modeAuto, setModeAuto] = useState(!initialMode);
-  const [indOpen, setIndOpen] = useState(false);
   const [symOpen, setSymOpen] = useState<null | "chart" | "wl">(null);
   const [alertOpen, setAlertOpen] = useState(false);
   const [src, setSrc] = useState<Source | null>(null);
@@ -101,6 +115,9 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
   const extra = useRef<ISeriesApi<"Line">[]>([]);
   const bars = useRef<Candle[]>([]);
   const draft = useRef<Drawing | null>(null);
+  const lastBump = useRef(0);
+  const prefsLoaded = useRef(false);
+  const pineDrawn = useRef<Drawn | null>(null);
   const dirty = useRef(true);
   const hist = useRef<{ undo: Drawing[][]; redo: Drawing[][] }>({ undo: [], redo: [] });
   const plusHover = useRef(false);
@@ -115,10 +132,21 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
     const p = load<{ tf?: Tf; ctype?: CType; ind?: Ind; sym?: string }>("db.chart", {});
     if (p.tf) setTf(p.tf);
     if (p.ctype) setCtype(p.ctype);
-    if (p.ind) setInd((x) => ({ ...x, ...p.ind }));
+    if (p.ind) setInd((x) => ({ db: p.ind!.db ?? x.db, hist: p.ind!.hist ?? x.hist, vol: p.ind!.vol ?? x.vol }));
+    const a = load<Active[] | null>("db.active", null);
+    if (Array.isArray(a)) setActive(a);
+    const dk = load<null | "ind" | "pine">("db.dock", null);
+    if (dk) setDock(dk);
+    setTimeout(() => (prefsLoaded.current = true), 0);
     if (p.sym && !initialSym) setSym(p.sym);
   }, [initialSym]);
   useEffect(() => save("db.chart", { tf, ctype, ind, sym }), [tf, ctype, ind, sym]);
+  useEffect(() => {
+    if (prefsLoaded.current) save("db.active", active);
+  }, [active]);
+  useEffect(() => {
+    if (prefsLoaded.current) save("db.dock", dock);
+  }, [dock]);
   useEffect(() => {
     if (modeAuto) setModeId(defaultModeForTf(tf));
   }, [tf, modeAuto]);
@@ -145,8 +173,46 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
   };
   const sides: Sides = settings.shorts && settings.longs ? "both" : settings.longs ? "long" : "short";
   const setSides = (v: Sides) => setSettings({ ...settings, shorts: v !== "long", longs: v !== "short" });
-  const strat = useStrategy(sym, access && ind.db, prices[sym] ?? lastPrice, settings, modeId, tf);
+  const strat = useStrategy(sym, access && ind.db && lib.allowed("native:db"), prices[sym] ?? lastPrice, settings, modeId, tf);
   const result = strat.chart ?? strat.results[modeId] ?? null;
+
+  // ---------- indicators (built-ins and the owner's Pine-style scripts) ----------
+  const dbOn = ind.db && lib.allowed("native:db");
+  const volOn = ind.vol && lib.allowed("native:vol");
+  const sourceOf = useCallback((key: string) => (key.startsWith("builtin:") ? builtinByKey(key.slice(8))?.src : lib.scripts.find((x) => indKey.script(x.id) === key)?.source) ?? null, [lib.scripts]);
+  const shown = useMemo(() => (lib.ready ? active.filter((a) => lib.allowed(a.key) && sourceOf(a.key)) : []), [active, lib, sourceOf]);
+  const outs = useMemo(() => {
+    const m: Record<string, { out: RunOut | null; err: PineError | null }> = {};
+    const b = bars.current;
+    if (!b.length) return m;
+    for (const a of shown) {
+      try {
+        m[a.uid] = { out: runPine(sourceOf(a.key)!, b, a.inputs, PINE_TF[tf], sym), err: null };
+      } catch (e) {
+        m[a.uid] = { out: null, err: e instanceof PineError ? e : new PineError(String(e), 0) };
+      }
+    }
+    return m;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown, barsVer, tf, sym, sourceOf]);
+  const times = useMemo(() => bars.current.map((b) => (b.t / 1000 + tzShift()) as UTCTimestamp), [barsVer]); // eslint-disable-line react-hooks/exhaustive-deps
+  const addInd = (key: string) => {
+    if (key === "native:db") return setInd((x) => ({ ...x, db: true }));
+    if (key === "native:vol") return setInd((x) => ({ ...x, vol: true }));
+    setActive((a) => [...a, { uid: newId(), key, inputs: {} }]);
+  };
+  const removeInd = (key: string) => {
+    if (key === "native:db") return setInd((x) => ({ ...x, db: false }));
+    if (key === "native:vol") return setInd((x) => ({ ...x, vol: false }));
+    setActive((a) => a.filter((x) => x.key !== key));
+  };
+  const onChartCount = (key: string) => (key === "native:db" ? (dbOn ? 1 : 0) : key === "native:vol" ? (volOn ? 1 : 0) : shown.filter((a) => a.key === key).length);
+  // a Daily Break mode the owner switched off is replaced by the first one still on
+  useEffect(() => {
+    if (lib.ready && lib.allowedModes.length && !lib.allowedModes.includes(modeId)) setModeId(lib.allowedModes[0]);
+  }, [lib.ready, lib.allowedModes, modeId]);
+
+
   const dl = useMemo(() => drawings[sym] ?? [], [drawings, sym]);
   const dlRef = useRef(dl);
   dlRef.current = dl;
@@ -201,7 +267,7 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
       layout: { background: { color: C.bg }, textColor: "#8E95A8", fontFamily: "Inter, sans-serif", fontSize: 12 },
       grid: { vertLines: { color: C.grid }, horzLines: { color: C.grid } },
       crosshair: { mode: CrosshairMode.Normal, vertLine: { color: "#5C4A22", labelBackgroundColor: "#3A3020" }, horzLine: { color: "#5C4A22", labelBackgroundColor: "#3A3020" } },
-      rightPriceScale: { borderColor: "#222737" },
+      rightPriceScale: { borderColor: "#222737", minimumWidth: 78 },
       timeScale: { borderColor: "#222737", timeVisible: true, rightOffset: 8 },
     });
     chart.current = ch;
@@ -262,55 +328,9 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
       volS.current.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
       volS.current.setData(data.map((b) => ({ time: (b.t / 1000 + tzShift()) as UTCTimestamp, value: b.v, color: b.c >= b.o ? "rgba(46,214,160,.35)" : "rgba(255,92,114,.35)" })));
     }
-    const line = (d: { time: Time; value: number }[], color: string, w = 1, st = 0) => {
-      const s = ch.addLineSeries({ color, lineWidth: w as 1, lineStyle: st, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false });
-      s.setData(d);
-      extra.current.push(s);
-    };
-    const T = (b: Candle) => (b.t / 1000 + tzShift()) as UTCTimestamp;
-    const ema = (n: number) => {
-      const k = 2 / (n + 1);
-      let e = data[0].c;
-      return data.map((b) => ((e = b.c * k + e * (1 - k)), { time: T(b), value: e }));
-    };
-    if (ind.ema20) line(ema(20), "#F5DA97");
-    if (ind.ema50) line(ema(50), "#7AA7FF");
-    if (ind.ema200) line(ema(200), "#B58BD9", 2);
-    if (ind.bb) {
-      const u: { time: Time; value: number }[] = [], m: typeof u = [], l: typeof u = [];
-      data.forEach((b, i) => {
-        if (i < 19) return;
-        const w = data.slice(i - 19, i + 1).map((x) => x.c);
-        const a = w.reduce((x, y) => x + y) / 20;
-        const sd = Math.sqrt(w.reduce((x, y) => x + (y - a) ** 2, 0) / 20);
-        m.push({ time: T(b), value: a });
-        u.push({ time: T(b), value: a + 2 * sd });
-        l.push({ time: T(b), value: a - 2 * sd });
-      });
-      line(u, "rgba(244,241,234,.45)");
-      line(m, "rgba(244,241,234,.3)", 1, 2);
-      line(l, "rgba(244,241,234,.45)");
-    }
-    if (ind.vwap) {
-      let pv = 0, v = 0, day = -1;
-      line(
-        data.map((b) => {
-          const d = Math.floor(b.t / 86_400_000);
-          if (d !== day) {
-            day = d;
-            pv = 0;
-            v = 0;
-          }
-          pv += ((b.h + b.l + b.c) / 3) * b.v;
-          v += b.v;
-          return { time: T(b), value: v ? pv / v : b.c };
-        }),
-        "#D98FB5",
-        2,
-      );
-    }
     dirty.current = true;
-  }, [ctype, ind, shape]);
+    setSeriesVer((v) => v + 1);
+  }, [ctype, ind.vol, shape]);
 
   const resetView = useCallback(() => {
     const n = bars.current.length;
@@ -327,6 +347,7 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
         if (dead) return;
         setSrc(source);
         bars.current = candles;
+        setBarsVer((v) => v + 1);
         setLastPrice(candles[candles.length - 1]?.c ?? null);
         setMsg(null);
         drawSeries();
@@ -336,8 +357,14 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
           const last = b[b.length - 1];
           if (!last) return;
           if (c.t === last.t) b[b.length - 1] = c;
-          else if (c.t > last.t) b.push(c);
-          else return;
+          else if (c.t > last.t) {
+            b.push(c);
+            setBarsVer((v) => v + 1);
+          } else return;
+          if (Date.now() - lastBump.current > 4000) {
+            lastBump.current = Date.now();
+            setBarsVer((v) => v + 1);
+          }
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           main.current?.update(shape(c) as any);
           volS.current?.update({ time: (c.t / 1000 + tzShift()) as UTCTimestamp, value: c.v, color: c.c >= c.o ? "rgba(46,214,160,.35)" : "rgba(255,92,114,.35)" });
@@ -356,6 +383,35 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
   useEffect(() => {
     drawSeries();
   }, [drawSeries]);
+
+  // overlay indicators: on the price chart
+  useEffect(() => {
+    const ch = chart.current;
+    const ms = main.current;
+    if (!ch || !ms) return;
+    clearPine(ch, pineDrawn.current);
+    pineDrawn.current = null;
+    const markers: { time: UTCTimestamp; position: "aboveBar" | "belowBar" | "inBar"; color: string; shape: "arrowUp" | "arrowDown" | "circle" | "square"; text?: string }[] = [];
+    let barCols: (string | null)[] | null = null;
+    const all: Drawn = { series: [], lines: [] };
+    for (const a of shown) {
+      const o = outs[a.uid]?.out;
+      if (!o || !o.overlay || a.hidden) continue;
+      const d = drawPine(ch, o, times, { overlay: true, hlineHost: ms, precision: prec(bars.current[bars.current.length - 1]?.c ?? 1) });
+      all.series.push(...d.series);
+      all.lines.push(...d.lines);
+      for (const sh of o.shapes) if (times[sh.i] !== undefined) markers.push({ time: times[sh.i], position: sh.pos === "below" ? "belowBar" : sh.pos === "in" ? "inBar" : "aboveBar", color: sh.color, shape: sh.shape, text: sh.text });
+      if (o.barColors) barCols = o.barColors;
+    }
+    pineDrawn.current = all;
+    markers.sort((x, y) => x.time - y.time);
+    ms.setMarkers(markers);
+    if (barCols && (ctype === "candles" || ctype === "hollow" || ctype === "bars")) {
+      const bc = barCols;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      ms.setData(bars.current.map((b, i) => (bc[i] ? { ...(shape(b) as object), color: bc[i]!, wickColor: bc[i]!, borderColor: bc[i]! } : shape(b))) as any);
+    }
+  }, [outs, shown, times, seriesVer, ctype, shape]);
 
   // ---------- coordinates ----------
   const tfMs = TF_MS[tf];
@@ -402,11 +458,11 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
 
   // ---------- overlay render loop ----------
   const symAlerts = useMemo(() => alerts.filter((a) => a.symbol === sym && (a.type === "above" || a.type === "below") && !a.triggered_at && a.value !== null), [alerts, sym]);
-  const renderState = useRef({ result, dl, sel, hideD, ind, access, price: lastPrice, symAlerts });
-  renderState.current = { result, dl, sel, hideD, ind, access, price: prices[sym] ?? lastPrice, symAlerts };
+  const renderState = useRef({ result, dl, sel, hideD, ind, dbOn, access, price: lastPrice, symAlerts });
+  renderState.current = { result, dl, sel, hideD, ind, dbOn, access, price: prices[sym] ?? lastPrice, symAlerts };
   useEffect(() => {
     dirty.current = true;
-  }, [result, dl, sel, hideD, ind, access, ver, symAlerts]);
+  }, [result, dl, sel, hideD, ind, dbOn, access, ver, symAlerts]);
 
   useEffect(() => {
     let raf = 0;
@@ -426,7 +482,7 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
           const W = ts.width() || svg.clientWidth, H = svg.clientHeight - (ts.height() || 0);
           const view = { X, Y, W, H, tfMs };
           let html = SVG_DEFS;
-          if (st.result && st.ind.db && st.access) {
+          if (st.result && st.dbOn && st.access) {
             html += strategySvg({ X, Y, W, lastT: bars.current[bars.current.length - 1].t, tfMs, price: st.price }, st.result, st.ind.hist);
           }
           if (!st.hideD) html += st.dl.map((d) => shapeSvg(d, d.id === st.sel, view)).join("");
@@ -712,6 +768,74 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
   const ch = legend ? (legend.c / legend.o - 1) * 100 : 0;
   const coin = coinBySym(sym);
   const ico = (id: string) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICON[id] }} />;
+  const li = legendBar ? bars.current.indexOf(legendBar) : bars.current.length - 1;
+  const indRow = (a: Active) => {
+    const r = outs[a.uid];
+    const o = r?.out;
+    const vals = Object.values(a.inputs).filter((v) => typeof v === "number" || (typeof v === "string" && !v.startsWith("#") && !v.startsWith("rgba")));
+    const label = `${o?.short ?? lib.catalog.find((c) => c.key === a.key)?.name ?? "Indicator"}${vals.length ? ` ${vals.join(" ")}` : o?.inputs.length ? ` ${o.inputs.filter((x) => x.type === "int" || x.type === "float").map((x) => x.def).join(" ")}` : ""}`;
+    return (
+      <div className={`irow${a.hidden ? " dim" : ""}`} key={a.uid}>
+        <span className="iname">{label}</span>
+        {r?.err ? (
+          <span className="dn" title={r.err.message}>error{r.err.line ? ` on line ${r.err.line}` : ""}: {r.err.message}</span>
+        ) : (
+          o?.plots.filter((pl) => pl.width > 0).slice(0, 4).map((pl, k) => (
+            <span key={k} className="mono" style={{ color: pl.colors[li] ?? pl.color }}>{pl.values[li] === null || pl.values[li] === undefined ? "—" : fmt(pl.values[li]!)}</span>
+          ))
+        )}
+        <span className="ibtns">
+          <button aria-label={a.hidden ? "Show" : "Hide"} title={a.hidden ? "Show" : "Hide"} onClick={() => setActive((x) => x.map((y) => (y.uid === a.uid ? { ...y, hidden: !y.hidden } : y)))}>{ico("eye")}</button>
+          {!!o?.inputs.length && (
+            <button aria-label="Settings" title="Settings" onClick={() => setSetInp(setInp === a.uid ? null : a.uid)}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" /></svg>
+            </button>
+          )}
+          {owner && (
+            <button aria-label="Open in Pine Editor" title="Open in Pine Editor" onClick={() => { setEditOpen(a.key); setDock("pine"); }}>{ico("edit")}</button>
+          )}
+          <button aria-label="Remove" title="Remove" onClick={() => setActive((x) => x.filter((y) => y.uid !== a.uid))}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </span>
+        {setInp === a.uid && o && (
+          <div className="pop inppop" onPointerDown={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+              <b>{o.title}</b>
+              <button className="btn sm ghost" onClick={() => setSetInp(null)} aria-label="Close settings">✕</button>
+            </div>
+            {o.inputs.map((inp) => {
+              const v = a.inputs[inp.key] ?? inp.def;
+              const set = (x: unknown) => setActive((all) => all.map((y) => (y.uid === a.uid ? { ...y, inputs: { ...y.inputs, [inp.key]: x } } : y)));
+              return (
+                <label className="inprow" key={inp.key}>
+                  <span>{inp.title}</span>
+                  {inp.type === "bool" ? (
+                    <input type="checkbox" checked={v === true} onChange={(e) => set(e.target.checked)} />
+                  ) : inp.type === "color" ? (
+                    <input type="color" value={toHex(v)} onChange={(e) => set(e.target.value)} />
+                  ) : inp.type === "source" ? (
+                    <select className="f" value={String(v)} onChange={(e) => set(e.target.value)}>
+                      {["close", "open", "high", "low", "hl2", "hlc3", "ohlc4", "hlcc4", "volume"].map((x) => <option key={x}>{x}</option>)}
+                    </select>
+                  ) : inp.options ? (
+                    <select className="f" value={String(v)} onChange={(e) => set(e.target.value)}>
+                      {inp.options.map((x) => <option key={String(x)}>{String(x)}</option>)}
+                    </select>
+                  ) : inp.type === "int" || inp.type === "float" ? (
+                    <input className="f mono" type="number" step={inp.step ?? (inp.type === "int" ? 1 : 0.1)} min={inp.min} max={inp.max} value={Number(v)} onChange={(e) => set(Number(e.target.value))} />
+                  ) : (
+                    <input className="f" value={String(v ?? "")} onChange={(e) => set(e.target.value)} />
+                  )}
+                </label>
+              );
+            })}
+            <button className="btn sm ghost" style={{ marginTop: 6 }} onClick={() => setActive((all) => all.map((y) => (y.uid === a.uid ? { ...y, inputs: {} } : y)))}>Reset to defaults</button>
+          </div>
+        )}
+      </div>
+    );
+  };
   const textTool = selD && (selD.t === "text" || selD.t === "callout" || selD.t === "arrowup" || selD.t === "arrowdown");
 
   return (
@@ -764,18 +888,14 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
             <option value="line">Line</option>
             <option value="area">Area</option>
           </select>
-          <div style={{ position: "relative" }}>
-            <button className="btn sm" aria-expanded={indOpen} onClick={() => setIndOpen(!indOpen)}>Indicators</button>
-            {indOpen && (
-              <div className="pop" style={{ top: 40, left: 0, width: 270 }} onMouseLeave={() => setIndOpen(false)}>
-                {IND.map(([k, n]) => (
-                  <label className="chk" key={k}>
-                    <input type="checkbox" checked={ind[k]} onChange={(e) => setInd({ ...ind, [k]: e.target.checked })} /> {n}
-                  </label>
-                ))}
-              </div>
-            )}
-          </div>
+          <button className="btn sm" aria-expanded={dock === "ind"} onClick={() => setDock(dock === "ind" ? null : "ind")}>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 17l5-6 4 4 8-9" /><path d="M14 6h6v6" /></svg>Indicators
+          </button>
+          {owner && (
+            <button className="btn sm" aria-expanded={dock === "pine"} onClick={() => setDock(dock === "pine" ? null : "pine")}>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5" /></svg>Pine Editor
+            </button>
+          )}
           {access && (
             <div style={{ position: "relative" }}>
               <button className="btn sm" aria-expanded={setOpen} onClick={() => setSetOpen(!setOpen)} title="Daily Break settings, the same inputs as your TradingView script">
@@ -799,6 +919,7 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
                     }}
                     hist={ind.hist}
                     setHist={(h) => setInd({ ...ind, hist: h })}
+                    modes={lib.allowedModes}
                   />
                 </div>
               )}
@@ -820,12 +941,7 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
               <span className={ch >= 0 ? "up" : "dn"}>{ch >= 0 ? "+" : "−"}{Math.abs(ch).toFixed(2)}%</span>
             </>
           )}
-          {ind.ema20 && <span style={{ color: "#F5DA97" }}>EMA 20</span>}
-          {ind.ema50 && <span style={{ color: "#7AA7FF" }}>EMA 50</span>}
-          {ind.ema200 && <span style={{ color: "#B58BD9" }}>EMA 200</span>}
-          {ind.bb && <span>BB 20, 2</span>}
-          {ind.vwap && <span style={{ color: "#D98FB5" }}>VWAP</span>}
-          {ind.db && access && <span style={{ color: "#E7C26B" }}>Daily Break · {modeById(modeId).name}{strat.loading ? " (loading…)" : ""}</span>}
+          {dbOn && access && <span style={{ color: "#E7C26B" }}>Daily Break · {modeById(modeId).name}{strat.loading ? " (loading…)" : ""}</span>}
         </div>
         <div
           className="cwrap"
@@ -839,6 +955,9 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
           }}
         >
           <div id="chart" ref={box} />
+          {shown.some((a) => outs[a.uid]?.err || outs[a.uid]?.out?.overlay) && (
+            <div className="indleg">{shown.filter((a) => outs[a.uid]?.err || outs[a.uid]?.out?.overlay).map(indRow)}</div>
+          )}
           {msg && <div className="cmsg">{msg}</div>}
           <svg id="draw" ref={svgRef} className={tool !== "cursor" ? "active" : ""} aria-label="Your drawings" onPointerDown={onDown} onPointerMove={onMove} onDoubleClick={onDbl} />
           {tool !== "cursor" && (
@@ -937,6 +1056,51 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
             </div>
           )}
         </div>
+        {shown
+          .filter((a) => outs[a.uid]?.out && !outs[a.uid]!.out!.overlay && !a.hidden)
+          .map((a) => (
+            <IndPane key={a.uid} out={outs[a.uid]!.out!} times={times} main={chart.current}>
+              {indRow(a)}
+            </IndPane>
+          ))}
+        {shown.some((a) => a.hidden && outs[a.uid]?.out && !outs[a.uid]!.out!.overlay) && (
+          <div className="indleg static">{shown.filter((a) => a.hidden && outs[a.uid]?.out && !outs[a.uid]!.out!.overlay).map(indRow)}</div>
+        )}
+        <div className="dock">
+          <div className="dock-tabs" role="tablist" aria-label="Chart panels">
+            <button role="tab" aria-selected={dock === "ind"} onClick={() => setDock(dock === "ind" ? null : "ind")}>Indicators</button>
+            {owner && <button role="tab" aria-selected={dock === "pine"} onClick={() => setDock(dock === "pine" ? null : "pine")}>Pine Editor</button>}
+            <span style={{ flex: 1 }} />
+            {dock && (
+              <button aria-label="Close panel" onClick={() => setDock(null)} title="Close panel">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+              </button>
+            )}
+          </div>
+          {dock === "ind" && (
+            <IndicatorsTab
+              catalog={lib.catalog}
+              isOwner={owner}
+              canEdit={owner}
+              allowed={lib.allowed}
+              accessOf={lib.accessOf}
+              setAccessFor={async (k, who, on) => {
+                const err = await lib.setAccessFor(k, who, on);
+                if (err) toast("Could not save the switch", err);
+              }}
+              onChart={onChartCount}
+              onAdd={addInd}
+              onRemove={removeInd}
+              onEdit={(k) => {
+                setEditOpen(k);
+                setDock("pine");
+              }}
+            />
+          )}
+          {dock === "pine" && owner && (
+            <PineEditor scripts={lib.scripts} bars={bars.current} tf={PINE_TF[tf]} sym={sym} canSave={owner} onAdd={(k) => { if (!shown.some((a) => a.key === k)) addInd(k); else setBarsVer((v) => v + 1); }} openId={editOpen} setOpenId={setEditOpen} toast={toast} />
+          )}
+        </div>
         <div className="cfoot">
           <span className="mock livebadge" style={{ paddingLeft: 0 }}>
             Live prices from {src === "mexc" ? "MEXC futures" : src === "bybit" ? "Bybit" : src === "binance-spot" ? "Binance (spot)" : "Binance futures"}. Times in your time zone.
@@ -969,6 +1133,7 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
         tf={tf}
         sides={sides}
         setSides={setSides}
+        modes={lib.allowedModes}
       />
       {symOpen && (
         <SymbolModal

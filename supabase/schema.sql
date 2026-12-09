@@ -223,6 +223,28 @@ create policy "read my notifications" on notifications for select using (user_id
 drop policy if exists "owner sends notifications" on notifications;
 create policy "owner sends notifications" on notifications for insert with check (is_owner());
 
+-- ---------- Pine-style scripts and indicator / mode switches ----------
+-- The owner's own indicators, written in the Pine Editor on the chart page.
+create table if not exists public.scripts (
+  id bigserial primary key,
+  name text not null,
+  source text not null,
+  members boolean not null default false,   -- members can add it to their chart
+  owner_on boolean not null default true,   -- shows in the owner's own indicator list
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table scripts enable row level security;
+drop policy if exists "scripts readable" on scripts;
+create policy "scripts readable" on scripts for select using (is_owner() or members);
+drop policy if exists "owner writes scripts" on scripts;
+create policy "owner writes scripts" on scripts for all using (is_owner()) with check (is_owner());
+
+-- Which indicators and Daily Break modes show for the owner and for members (read by every visitor).
+insert into settings (key, value) values ('indicator_access', '{}'), ('mode_access', '{}') on conflict (key) do nothing;
+drop policy if exists "settings readable" on settings;
+create policy "settings readable" on settings for select using (auth.uid() is not null or key in ('indicator_access', 'mode_access'));
+
 -- ---------- live updates ----------
 do $$
 begin

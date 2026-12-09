@@ -12,6 +12,7 @@ interface Props {
   setModeId?: (m: ModeId) => void;
   hist?: boolean;
   setHist?: (v: boolean) => void;
+  modes?: ModeId[];
 }
 
 const Lbl = ({ t, children, hint }: { t: string; children: React.ReactNode; hint?: string }) => (
@@ -27,7 +28,7 @@ const Chk = ({ t, on, set, hint }: { t: string; on: boolean; set: (v: boolean) =
   </label>
 );
 
-export default function StrategyForm({ value: v, onChange, modeId, setModeId, hist, setHist }: Props) {
+export default function StrategyForm({ value: v, onChange, modeId, setModeId, hist, setHist, modes }: Props) {
   const set = <K extends keyof StratSettings>(k: K, x: StratSettings[K]) => onChange({ ...v, [k]: x });
   const num = (k: "zoneLife" | "rejWait" | "retWait" | "minScore" | "wideStop", step = 1) => (
     <input className="f" type="number" min={0} step={step} value={v[k]} onChange={(e) => set(k, Number(e.target.value))} style={{ minHeight: 34, fontSize: 14, padding: "4px 8px" }} />
@@ -39,7 +40,7 @@ export default function StrategyForm({ value: v, onChange, modeId, setModeId, hi
       {modeId && setModeId && (
         <Lbl t="Mode">
           <select className="f" value={modeId} onChange={(e) => setModeId(e.target.value as ModeId)} style={{ minHeight: 34, fontSize: 14, padding: "4px 8px" }}>
-            {MODES.map((x) => (
+            {MODES.filter((x) => !modes || modes.includes(x.id)).map((x) => (
               <option key={x.id} value={x.id}>{x.name} entry</option>
             ))}
           </select>

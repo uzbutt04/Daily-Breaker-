@@ -113,15 +113,22 @@ export function Header() {
           </button>
         )}
         {session ? (
-          <button className="avatar" title={profile?.email ?? ""} style={{ cursor: "pointer" }} onClick={(e) => { e.stopPropagation(); setMenu(!menu); setOpen(false); }}>
-            {(profile?.name ?? session.user.email ?? "U").slice(0, 1).toUpperCase()}
+          <button className="acct" title={profile?.email ?? ""} aria-label="Your account" aria-expanded={menu} onClick={(e) => { e.stopPropagation(); setMenu(!menu); setOpen(false); }}>
+            <span className="avatar">{(profile?.name ?? session.user.email ?? "U").slice(0, 1).toUpperCase()}</span>
+            <span className="acct-n">{(profile?.name ?? session.user.email?.split("@")[0] ?? "Account").split(" ")[0]}</span>
           </button>
-        ) : testMode ? (
-          <span className="pill gold" title="Accounts turn on once Supabase is connected">Test mode</span>
         ) : (
-          <Link className="btn sm gold" href="/login">
-            Sign in
-          </Link>
+          <>
+            {testMode && <span className="pill gold" title="Accounts turn on once Supabase is connected">Test mode</span>}
+            <Link className="btn sm ghost" href="/login">
+              Sign in
+            </Link>
+            {path !== "/" && (
+              <Link className="btn sm gold" href="/">
+                Free trial
+              </Link>
+            )}
+          </>
         )}
         {open && (
           <div className="pop" id="bell">
