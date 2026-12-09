@@ -87,5 +87,15 @@ export function useAlerts() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prices]);
 
-  return { alerts, add, remove, inDb: !!db };
+  /** move a price alert to a new level (dragging its line on the chart) */
+  const update = async (id: Alert["id"], value: number, price: number | null) => {
+    const type: Alert["type"] = price !== null && value < price ? "below" : "above";
+    if (db) {
+      const { error } = await db.from("alerts").update({ value, type, last_price: price, triggered_at: null }).eq("id", id);
+      if (error) return toast("Could not move the alert", error.message);
+    } else saveLocal(alerts.map((a) => (a.id === id ? { ...a, value, type, last_price: price, triggered_at: null } : a)));
+    window.dispatchEvent(new Event("db-alerts"));
+  };
+
+  return { alerts, add, remove, update, inDb: !!db };
 }

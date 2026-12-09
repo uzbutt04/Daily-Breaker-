@@ -7,10 +7,12 @@ import { TF_MS } from "@/lib/engine/types";
 import { defaultModeForTf, MODES, modeById } from "@/lib/engine/modes";
 import { fetchCandles, streamKline, type Source } from "@/lib/market";
 import { coinBySym } from "@/lib/coins";
-import { fmt, prec } from "@/lib/format";
+import { fmt, plain, prec } from "@/lib/format";
 import { useApp } from "../AppProvider";
 import { strategySvg } from "./overlay";
-import { COLORS, ICON, shapeSvg, TOOLS, type Drawing, type Pt, type ToolId } from "./drawings";
+import { applyHandle, COLORS, finishPts, ICON, migrate, newId, POINTS, shapeSvg, SVG_DEFS, toolName, type Drawing, type LineStyle, type Pt, type ToolId } from "./drawings";
+import Toolbar from "./Toolbar";
+import { useAlerts, type Alert } from "./useAlerts";
 import { useStrategy, type Sides } from "./useStrategy";
 import StrategyForm from "../StrategyForm";
 import { cleanSettings, SCRIPT_DEFAULTS, type StratSettings } from "@/lib/stratSettings";
@@ -76,15 +78,19 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
   const [src, setSrc] = useState<Source | null>(null);
   const [msg, setMsg] = useState<string | null>("Loading chart…");
   const [legendBar, setLegendBar] = useState<Candle | null>(null);
-  const [tool, setTool] = useState<ToolId>("cursor");
+  const [tool, setToolS] = useState<ToolId>("cursor");
   const [color, setColor] = useState(COLORS[0]);
   const [magnet, setMagnet] = useState(false);
+  const [keep, setKeep] = useState(false);
+  const [lockAll, setLockAll] = useState(false);
   const [hideD, setHideD] = useState(false);
-  const [sel, setSel] = useState(-1);
+  const [sel, setSel] = useState<string | null>(null);
   const [drawings, setDrawings] = useState<Record<string, Drawing[]>>({});
-  const [textAt, setTextAt] = useState<{ x: number; y: number; pt: Pt } | null>(null);
-  const [textVal, setTextVal] = useState("");
+  const [textEd, setTextEd] = useState<{ id: string; x: number; y: number; val: string } | null>(null);
   const [ver, setVer] = useState(0);
+  const [plus, setPlus] = useState<{ y: number; p: number; x: number } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; p: number } | null>(null);
+  const [swOpen, setSwOpen] = useState(false);
   const [lastPrice, setLastPrice] = useState<number | null>(null);
 
   const box = useRef<HTMLDivElement>(null);
@@ -96,10 +102,16 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
   const bars = useRef<Candle[]>([]);
   const draft = useRef<Drawing | null>(null);
   const dirty = useRef(true);
+  const hist = useRef<{ undo: Drawing[][]; redo: Drawing[][] }>({ undo: [], redo: [] });
+  const plusHover = useRef(false);
+  const plusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const alertDrag = useRef<{ id: Alert["id"]; p: number } | null>(null);
+  const { alerts, add: addAlert, remove: removeAlert, update: moveAlert } = useAlerts();
 
   // saved preferences
   useEffect(() => {
-    setDrawings(load("db.drawings", {}));
+    const raw = load<Record<string, unknown>>("db.drawings", {});
+    setDrawings(Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, migrate(v)])));
     const p = load<{ tf?: Tf; ctype?: CType; ind?: Ind; sym?: string }>("db.chart", {});
     if (p.tf) setTf(p.tf);
     if (p.ctype) setCtype(p.ctype);
@@ -136,15 +148,50 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
   const strat = useStrategy(sym, access && ind.db, prices[sym] ?? lastPrice, settings, modeId, tf);
   const result = strat.chart ?? strat.results[modeId] ?? null;
   const dl = useMemo(() => drawings[sym] ?? [], [drawings, sym]);
+  const dlRef = useRef(dl);
+  dlRef.current = dl;
+  /** change this coin's drawings; record = keep an undo step */
   const setDl = useCallback(
-    (f: (d: Drawing[]) => Drawing[]) =>
+    (f: (d: Drawing[]) => Drawing[], record = true) =>
       setDrawings((all) => {
-        const next = { ...all, [sym]: f(all[sym] ?? []) };
+        const cur = all[sym] ?? [];
+        const nx = f(cur);
+        if (nx === cur) return all;
+        if (record) {
+          hist.current.undo.push(cur);
+          if (hist.current.undo.length > 100) hist.current.undo.shift();
+          hist.current.redo = [];
+        }
+        const next = { ...all, [sym]: nx };
         save("db.drawings", next);
         return next;
       }),
     [sym],
   );
+  useEffect(() => {
+    hist.current = { undo: [], redo: [] };
+    setSel(null);
+  }, [sym]);
+  const undo = useCallback(() => {
+    const prev = hist.current.undo.pop();
+    if (!prev) return;
+    hist.current.redo.push(dlRef.current);
+    setDl(() => prev, false);
+    setSel(null);
+  }, [setDl]);
+  const redo = useCallback(() => {
+    const nx = hist.current.redo.pop();
+    if (!nx) return;
+    hist.current.undo.push(dlRef.current);
+    setDl(() => nx, false);
+  }, [setDl]);
+  const setTool = useCallback((t: ToolId) => {
+    setToolS(t);
+    draft.current = null;
+    dirty.current = true;
+  }, []);
+  const selD = dl.find((d) => d.id === sel) ?? null;
+  const patchSel = (f: Partial<Drawing>) => sel && setDl((d) => d.map((x) => (x.id === sel ? { ...x, ...f } : x)));
 
   // ---------- chart ----------
   useEffect(() => {
@@ -159,7 +206,22 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
     });
     chart.current = ch;
     ch.timeScale().subscribeVisibleLogicalRangeChange(() => (dirty.current = true));
+    ch.subscribeClick(() => {
+      setSel(null);
+      setMenu(null);
+    });
     ch.subscribeCrosshairMove((p) => {
+      // the "+" alert button that follows the crosshair on the price scale, like TradingView
+      if (p.point && main.current) {
+        const pr = main.current.coordinateToPrice(p.point.y);
+        if (pr !== null) {
+          if (plusTimer.current) clearTimeout(plusTimer.current);
+          setPlus({ y: p.point.y, p: pr as number, x: ch.timeScale().width() });
+        }
+      } else if (!plusHover.current) {
+        if (plusTimer.current) clearTimeout(plusTimer.current);
+        plusTimer.current = setTimeout(() => !plusHover.current && setPlus(null), 350);
+      }
       if (!p.time) return setLegendBar(null);
       const t = ((p.time as number) - tzShift()) * 1000;
       setLegendBar(bars.current.find((b) => b.t === t) ?? null);
@@ -339,11 +401,12 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
   }, []);
 
   // ---------- overlay render loop ----------
-  const renderState = useRef({ result, dl, sel, hideD, ind, access, price: lastPrice });
-  renderState.current = { result, dl, sel, hideD, ind, access, price: prices[sym] ?? lastPrice };
+  const symAlerts = useMemo(() => alerts.filter((a) => a.symbol === sym && (a.type === "above" || a.type === "below") && !a.triggered_at && a.value !== null), [alerts, sym]);
+  const renderState = useRef({ result, dl, sel, hideD, ind, access, price: lastPrice, symAlerts });
+  renderState.current = { result, dl, sel, hideD, ind, access, price: prices[sym] ?? lastPrice, symAlerts };
   useEffect(() => {
     dirty.current = true;
-  }, [result, dl, sel, hideD, ind, access, ver]);
+  }, [result, dl, sel, hideD, ind, access, ver, symAlerts]);
 
   useEffect(() => {
     let raf = 0;
@@ -360,14 +423,23 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
           sig = s;
           dirty.current = false;
           const st = renderState.current;
-          const W = svg.clientWidth, H = svg.clientHeight;
-          let html = "";
+          const W = ts.width() || svg.clientWidth, H = svg.clientHeight - (ts.height() || 0);
+          const view = { X, Y, W, H, tfMs };
+          let html = SVG_DEFS;
           if (st.result && st.ind.db && st.access) {
             html += strategySvg({ X, Y, W, lastT: bars.current[bars.current.length - 1].t, tfMs, price: st.price }, st.result, st.ind.hist);
           }
-          if (!st.hideD) {
-            html += st.dl.map((d, i) => shapeSvg(d, i, st.sel, X, Y, W, H)).join("");
-            if (draft.current) html += shapeSvg(draft.current, -1, -1, X, Y, W, H);
+          if (!st.hideD) html += st.dl.map((d) => shapeSvg(d, d.id === st.sel, view)).join("");
+          if (draft.current) html += shapeSvg(draft.current, false, view, true);
+          // price alerts: dashed gold lines you can drag; × removes
+          for (const a of st.symAlerts) {
+            const v = alertDrag.current && alertDrag.current.id === a.id ? alertDrag.current.p : (a.value as number);
+            const y = Y(v);
+            if (y === null) continue;
+            const lab = fmt(v);
+            const lw = lab.length * 7 + 34;
+            const lx = W - lw - 36;
+            html += `<g data-alert="${a.id}"><line x1="0" x2="${W}" y1="${y}" y2="${y}" stroke="#E7C26B" stroke-width="1.2" stroke-dasharray="2 4"/><line class="alh" x1="0" x2="${W}" y1="${y}" y2="${y}" stroke="transparent" stroke-width="12"/><g class="alh"><rect x="${lx}" y="${y - 11}" width="${lw}" height="22" rx="5" fill="#E7C26B"/><path transform="translate(${lx + 6} ${y - 7}) scale(.58)" d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15z" fill="#1A1305"/><text x="${lx + 22}" y="${y + 4}" fill="#1A1305" font-size="11.5" font-weight="700" font-family="JetBrains Mono, monospace">${lab}</text></g><g class="alx" data-alertx="${a.id}"><rect x="${lx + lw + 4}" y="${y - 11}" width="22" height="22" rx="5" fill="#11141E" stroke="#E7C26B"/><path d="M${lx + lw + 11} ${y - 4}l8 8M${lx + lw + 19} ${y - 4}l-8 8" stroke="#E7C26B" stroke-width="1.6"/></g></g>`;
           }
           svg.innerHTML = html;
         }
@@ -379,114 +451,298 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
   }, [X, Y, tfMs]);
 
   // ---------- drawing ----------
-  const toPt = (e: React.PointerEvent): Pt | null => {
-    const svg = svgRef.current!;
-    const r = svg.getBoundingClientRect();
-    const x = e.clientX - r.left, y = e.clientY - r.top;
-    const l = chart.current?.timeScale().coordinateToLogical(x);
-    const p0 = main.current?.coordinateToPrice(y);
-    if (l === null || l === undefined || p0 === null || p0 === undefined) return null;
-    let p = p0 as number;
-    let li = l as number;
-    if (magnet) {
-      const i = Math.max(0, Math.min(bars.current.length - 1, Math.round(li)));
-      const b = bars.current[i];
-      const target = p;
-      p = [b.o, b.h, b.l, b.c].reduce((a, c) => (Math.abs(c - target) < Math.abs(a - target) ? c : a));
-      li = i;
-    }
-    return { t: logicalToTime(li), p };
+  const toPt = useCallback(
+    (cx: number, cy: number, snap = magnet): Pt | null => {
+      const svg = svgRef.current!;
+      const r = svg.getBoundingClientRect();
+      const x = cx - r.left, y = cy - r.top;
+      const l = chart.current?.timeScale().coordinateToLogical(x);
+      const p0 = main.current?.coordinateToPrice(y);
+      if (l === null || l === undefined || p0 === null || p0 === undefined || !bars.current.length) return null;
+      let p = p0 as number;
+      let li = l as number;
+      if (snap) {
+        const i = Math.max(0, Math.min(bars.current.length - 1, Math.round(li)));
+        const b = bars.current[i];
+        p = [b.o, b.h, b.l, b.c].reduce((a, c) => (Math.abs(c - p) < Math.abs(a - p) ? c : a));
+        li = i;
+      }
+      return { t: logicalToTime(li), p };
+    },
+    [magnet, logicalToTime],
+  );
+
+  const createAlertAt = useCallback(
+    async (p: number) => {
+      const cur = prices[sym] ?? lastPrice;
+      const v = parseFloat(plain(p));
+      await addAlert({ symbol: sym, type: cur !== null && v < cur ? "below" : "above", value: v, channels: "In-app, Push", last_price: cur });
+      toast("Alert set", `${sym} crossing ${fmt(v)}. Drag the line to move it.`);
+      if (typeof Notification !== "undefined" && Notification.permission === "default") Notification.requestPermission();
+    },
+    [addAlert, prices, sym, lastPrice, toast],
+  );
+
+  const openText = (d: Drawing) => {
+    const x = X(d.pts[d.t === "callout" ? 1 : 0].t), y = Y(d.pts[d.t === "callout" ? 1 : 0].p);
+    const w = svgRef.current?.clientWidth ?? 600;
+    setTextEd({ id: d.id, x: Math.max(4, Math.min((x ?? 40) - 10, w - 300)), y: Math.max(4, (y ?? 40) + 12), val: d.txt ?? "" });
   };
-  const onDown = (e: React.PointerEvent<SVGSVGElement>) => {
-    const g = (e.target as Element).closest("[data-i]");
-    if (tool === "cursor") {
-      setSel(g ? +(g.getAttribute("data-i") ?? -1) : -1);
+
+  const finish = (d: Drawing, fromTool: ToolId) => {
+    draft.current = null;
+    dirty.current = true;
+    if (d.t === "zoom") {
+      const ts = chart.current!.timeScale();
+      const a = X(d.pts[0].t), b = X(d.pts[1].t);
+      if (a !== null && b !== null && Math.abs(a - b) > 8) {
+        const la = ts.coordinateToLogical(Math.min(a, b)), lb = ts.coordinateToLogical(Math.max(a, b));
+        if (la !== null && lb !== null) ts.setVisibleLogicalRange({ from: la, to: lb });
+      }
+      if (!keep) setTool("cursor");
       return;
     }
-    const pt = toPt(e);
+    const nd = { ...d, pts: finishPts(d.t, d.pts) };
+    setDl((x) => [...x, nd]);
+    setSel(nd.id);
+    if (nd.t === "callout") openText(nd);
+    if (!keep || fromTool === "cursor") setTool("cursor");
+  };
+
+  /** start or continue drawing with tool t at the pointer */
+  const createDown = (t: ToolId, e: React.PointerEvent) => {
+    const pt = toPt(e.clientX, e.clientY);
     if (!pt) return;
+    const cr = draft.current;
+    if (cr) {
+      // click-click mode: each click fixes the next point
+      const need = POINTS[cr.t] ?? 2;
+      if (cr.pts.length >= need) finish(cr, tool);
+      else cr.pts.push({ ...pt });
+      dirty.current = true;
+      return;
+    }
+    const need = POINTS[t] ?? 2;
+    if (need === 1) {
+      if (t === "alert") {
+        createAlertAt(pt.p);
+        if (!keep) setTool("cursor");
+        return;
+      }
+      const d: Drawing = { id: newId(), t, pts: [pt], c: color, w: t === "text" ? 1.5 : 1.5 };
+      setDl((x) => [...x, d]);
+      setSel(d.id);
+      if (t === "text") setTimeout(() => openText(d), 0);
+      if (!keep) setTool("cursor");
+      return;
+    }
+    const d: Drawing = { id: newId(), t, pts: need === 0 ? [pt] : [pt, { ...pt }], c: color, w: 1.5 };
+    draft.current = d;
+    const x0 = e.clientX, y0 = e.clientY;
+    let moved = false;
+    const mv = (ev: PointerEvent) => {
+      const p2 = toPt(ev.clientX, ev.clientY, d.t === "brush" ? false : magnet);
+      if (!p2) return;
+      if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) > 4) moved = true;
+      if (d.t === "brush") d.pts.push(p2);
+      else d.pts[d.pts.length - 1] = p2;
+      dirty.current = true;
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", mv);
+      window.removeEventListener("pointerup", up);
+      if (draft.current !== d) return;
+      if (d.t === "brush") return d.pts.length > 2 ? finish(d, t) : ((draft.current = null), (dirty.current = true));
+      if (moved) {
+        if (d.pts.length >= need) finish(d, t);
+        else d.pts.push({ ...d.pts[d.pts.length - 1] });
+      }
+      // not moved: stay in click-click mode, the next click places the next point
+    };
+    window.addEventListener("pointermove", mv);
+    window.addEventListener("pointerup", up);
+  };
+
+  const onDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.button !== 0) return;
+    setMenu(null);
+    setSwOpen(false);
+    const el = e.target as Element;
+    if (tool !== "cursor") {
+      e.preventDefault();
+      createDown(tool, e);
+      return;
+    }
+    const ax = el.closest("[data-alertx]");
+    if (ax) {
+      const id = ax.getAttribute("data-alertx")!;
+      const a = symAlerts.find((x) => String(x.id) === id);
+      if (a) removeAlert(a.id);
+      return;
+    }
+    const al = el.closest("[data-alert]");
+    if (al) {
+      e.preventDefault();
+      const id = al.getAttribute("data-alert")!;
+      const a = symAlerts.find((x) => String(x.id) === id);
+      if (!a) return;
+      alertDrag.current = { id: a.id, p: a.value as number };
+      const mv = (ev: PointerEvent) => {
+        const pt = toPt(ev.clientX, ev.clientY, false);
+        if (pt && alertDrag.current) {
+          alertDrag.current.p = pt.p;
+          dirty.current = true;
+        }
+      };
+      const up = () => {
+        window.removeEventListener("pointermove", mv);
+        window.removeEventListener("pointerup", up);
+        const ad = alertDrag.current;
+        alertDrag.current = null;
+        if (ad && Math.abs(ad.p - (a.value as number)) > 0) {
+          const v = parseFloat(plain(ad.p));
+          moveAlert(a.id, v, prices[sym] ?? lastPrice);
+          toast("Alert moved", `${sym} crossing ${fmt(v)}`);
+        }
+        dirty.current = true;
+      };
+      window.addEventListener("pointermove", mv);
+      window.addEventListener("pointerup", up);
+      return;
+    }
+    const g = el.closest("[data-id]");
+    if (!g) return;
     e.preventDefault();
-    if (tool === "hline" || tool === "vline") {
-      setDl((d) => [...d, { t: tool, a: pt, b: pt, c: color }]);
-      setTool("cursor");
-      return;
-    }
-    if (tool === "text") {
-      const r = svgRef.current!.getBoundingClientRect();
-      setTextAt({ x: Math.min(e.clientX - r.left, r.width - 260), y: e.clientY - r.top, pt });
-      setTextVal("");
-      setTool("cursor");
-      return;
-    }
-    draft.current = { t: tool, a: pt, b: pt, c: color };
-    svgRef.current!.setPointerCapture(e.pointerId);
+    const id = g.getAttribute("data-id")!;
+    const orig = dlRef.current.find((d) => d.id === id);
+    if (!orig) return;
+    setSel(id);
+    if (orig.locked || lockAll) return;
+    const hEl = el.closest("[data-h]");
+    const h = hEl ? +(hEl.getAttribute("data-h") ?? -1) : -1;
+    const start = toPt(e.clientX, e.clientY, false);
+    if (!start) return;
+    const x0 = e.clientX, y0 = e.clientY;
+    let moved = false;
+    const mv = (ev: PointerEvent) => {
+      if (!moved && Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 3) return;
+      const pt = toPt(ev.clientX, ev.clientY, h >= 0 ? magnet : false);
+      if (!pt) return;
+      if (!moved) {
+        moved = true;
+        hist.current.undo.push(dlRef.current);
+        hist.current.redo = [];
+      }
+      const nd = h >= 0 ? applyHandle(orig, h, pt) : { ...orig, pts: orig.pts.map((q) => ({ t: q.t + (pt.t - start.t), p: q.p + (pt.p - start.p) })) };
+      setDl((d) => d.map((x) => (x.id === id ? nd : x)), false);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", mv);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", mv);
+    window.addEventListener("pointerup", up);
   };
   const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (!draft.current) return;
-    const pt = toPt(e);
+    // click-click mode: the loose point follows the mouse
+    const d = draft.current;
+    if (!d || e.buttons) return;
+    const pt = toPt(e.clientX, e.clientY);
     if (pt) {
-      draft.current.b = pt;
+      d.pts[d.pts.length - 1] = pt;
       dirty.current = true;
     }
   };
-  const onUp = () => {
-    const d = draft.current;
-    if (!d) return;
-    draft.current = null;
-    const xa = X(d.a.t), xb = X(d.b!.t), ya = Y(d.a.p), yb = Y(d.b!.p);
-    if (xa !== null && xb !== null && ya !== null && yb !== null && Math.abs(xa - xb) + Math.abs(ya - yb) > 4) {
-      setDl((all) => [...all, d]);
-      setSel(dl.length);
-    }
-    setVer((v) => v + 1);
-    setTool("cursor");
+  const onDbl = (e: React.MouseEvent<SVGSVGElement>) => {
+    const g = (e.target as Element).closest("[data-id]");
+    const d = g && dlRef.current.find((x) => x.id === g.getAttribute("data-id"));
+    if (d && (d.t === "text" || d.t === "callout" || d.t === "arrowup" || d.t === "arrowdown")) openText(d);
   };
+  // Shift + drag anywhere measures, like TradingView
+  const onWrapDownCapture = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.shiftKey && e.button === 0 && tool === "cursor" && !(e.target as Element).closest(".selbar,#txtPop,.plusbtn,.ctxmenu")) {
+      e.stopPropagation();
+      e.preventDefault();
+      createDown("measure", e as unknown as React.PointerEvent);
+    }
+  };
+  const zoomOut = () => {
+    const ts = chart.current?.timeScale();
+    const r = ts?.getVisibleLogicalRange();
+    if (!ts || !r) return;
+    const w = r.to - r.from;
+    ts.setVisibleLogicalRange({ from: r.from - w * 0.35, to: r.to + w * 0.35 });
+  };
+
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if ((e.key === "Delete" || e.key === "Backspace") && sel >= 0 && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement as HTMLElement)?.tagName)) {
-        setDl((d) => d.filter((_, i) => i !== sel));
-        setSel(-1);
+      if (/INPUT|TEXTAREA|SELECT/.test((document.activeElement as HTMLElement)?.tagName)) return;
+      if ((e.key === "Delete" || e.key === "Backspace") && sel) {
+        setDl((d) => d.filter((x) => x.id !== sel));
+        setSel(null);
+      } else if (e.key === "Escape") {
+        draft.current = null;
+        dirty.current = true;
+        setTool("cursor");
+        setMenu(null);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        redo();
+      } else if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const map: Record<string, ToolId> = { KeyT: "trend", KeyH: "hline", KeyJ: "hray", KeyV: "vline", KeyC: "cross", KeyF: "fib", KeyR: "rect" };
+        if (e.code === "KeyA") {
+          e.preventDefault();
+          const p = plus?.p ?? prices[sym] ?? lastPrice;
+          if (p) createAlertAt(p);
+        } else if (map[e.code]) {
+          e.preventDefault();
+          setTool(map[e.code]);
+        }
       }
-      if (e.key === "Escape") setTool("cursor");
     };
     document.addEventListener("keydown", k);
     return () => document.removeEventListener("keydown", k);
-  }, [sel, setDl]);
+  }, [sel, setDl, undo, redo, setTool, plus, prices, sym, lastPrice, createAlertAt]);
 
   const legend = legendBar ?? bars.current[bars.current.length - 1] ?? null;
   const ch = legend ? (legend.c / legend.o - 1) * 100 : 0;
   const coin = coinBySym(sym);
-  const btn = (id: string, label: string, pressed?: boolean, onClick?: () => void) => (
-    <button key={id} aria-label={label} title={label} aria-pressed={pressed} onClick={onClick} dangerouslySetInnerHTML={{ __html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICON[id]}</svg>` }} />
-  );
+  const ico = (id: string) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICON[id] }} />;
+  const textTool = selD && (selD.t === "text" || selD.t === "callout" || selD.t === "arrowup" || selD.t === "arrowdown");
 
   return (
     <div className="term">
-      <div className="tools" role="toolbar" aria-label="Drawing tools">
-        {TOOLS.map(([id, l]) => btn(id, l, tool === id, () => setTool(id)))}
-        <hr />
-        <button
-          aria-label="Drawing colour"
-          title="Drawing colour"
-          onClick={() => {
-            const c = COLORS[(COLORS.indexOf(color) + 1) % COLORS.length];
-            setColor(c);
-            if (sel >= 0) setDl((d) => d.map((x, i) => (i === sel ? { ...x, c } : x)));
-          }}
-        >
-          <span style={{ width: 18, height: 18, borderRadius: "50%", background: color, border: "2px solid #06070C", boxShadow: "0 0 0 1px #555" }} />
-        </button>
-        {btn("magnet", "Magnet: snap to candle prices", magnet, () => setMagnet(!magnet))}
-        {btn("eye", "Hide drawings", hideD, () => setHideD(!hideD))}
-        {btn("undo", "Undo last drawing", undefined, () => {
-          setDl((d) => d.slice(0, -1));
-          setSel(-1);
-        })}
-        {btn("trash", "Delete selected, or all if none selected", undefined, () => {
-          setDl((d) => (sel >= 0 ? d.filter((_, i) => i !== sel) : []));
-          setSel(-1);
-        })}
-      </div>
+      <Toolbar
+        tool={tool}
+        setTool={setTool}
+        magnet={magnet}
+        setMagnet={setMagnet}
+        keep={keep}
+        setKeep={setKeep}
+        lockAll={lockAll}
+        setLockAll={setLockAll}
+        hide={hideD}
+        setHide={setHideD}
+        onZoomOut={zoomOut}
+        onUndo={undo}
+        onRedo={redo}
+        canUndo={hist.current.undo.length > 0}
+        canRedo={hist.current.redo.length > 0}
+        count={dl.length}
+        hasSel={!!sel}
+        onDeleteSel={() => {
+          setDl((d) => d.filter((x) => x.id !== sel));
+          setSel(null);
+        }}
+        onClear={() => {
+          setDl(() => []);
+          setSel(null);
+        }}
+      />
       <div className="ccol">
         <div className="ctop">
           <button className="symbtn" aria-haspopup="dialog" onClick={() => setSymOpen("chart")}>
@@ -571,35 +827,112 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
           {ind.vwap && <span style={{ color: "#D98FB5" }}>VWAP</span>}
           {ind.db && access && <span style={{ color: "#E7C26B" }}>Daily Break · {modeById(modeId).name}{strat.loading ? " (loading…)" : ""}</span>}
         </div>
-        <div className="cwrap">
+        <div
+          className="cwrap"
+          onPointerDownCapture={onWrapDownCapture}
+          onContextMenu={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            const p = main.current?.coordinateToPrice(e.clientY - r.top);
+            if (p === null || p === undefined) return;
+            e.preventDefault();
+            setMenu({ x: Math.min(e.clientX - r.left, r.width - 250), y: Math.min(e.clientY - r.top, r.height - 190), p: p as number });
+          }}
+        >
           <div id="chart" ref={box} />
           {msg && <div className="cmsg">{msg}</div>}
-          <svg id="draw" ref={svgRef} className={tool !== "cursor" ? "active" : ""} aria-label="Your drawings" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} />
-          {textAt && (
-            <div id="txtPop" style={{ left: textAt.x, top: textAt.y }}>
+          <svg id="draw" ref={svgRef} className={tool !== "cursor" ? "active" : ""} aria-label="Your drawings" onPointerDown={onDown} onPointerMove={onMove} onDoubleClick={onDbl} />
+          {tool !== "cursor" && (
+            <div className="toolhint">
+              {toolName(tool)}: {tool === "alert" ? "click a price to set an alert" : tool === "brush" ? "hold and draw" : POINTS[tool] === 1 ? "click the chart" : POINTS[tool] === 3 ? "click three points" : "drag, or click two points"} · Esc to cancel
+            </div>
+          )}
+          {plus && tool === "cursor" && !menu && (
+            <button
+              className="plusbtn"
+              style={{ left: plus.x - 26, top: plus.y - 11 }}
+              title={`Add alert at ${fmt(plus.p)} (Alt+A)`}
+              aria-label={`Add alert at ${fmt(plus.p)}`}
+              onMouseEnter={() => (plusHover.current = true)}
+              onMouseLeave={() => {
+                plusHover.current = false;
+                setPlus(null);
+              }}
+              onClick={() => {
+                createAlertAt(plus.p);
+                plusHover.current = false;
+                setPlus(null);
+              }}
+            >
+              +
+            </button>
+          )}
+          {menu && (
+            <div className="pop ctxmenu" role="menu" style={{ left: menu.x, top: menu.y }}>
+              <button role="menuitem" onClick={() => { createAlertAt(menu.p); setMenu(null); }}>{ico("alert")}Add alert at {fmt(menu.p)}</button>
+              <button role="menuitem" onClick={() => { const d: Drawing = { id: newId(), t: "hline", pts: [{ t: bars.current[bars.current.length - 1]?.t ?? 0, p: menu.p }], c: color, w: 1.5 }; setDl((x) => [...x, d]); setSel(d.id); setMenu(null); }}>{ico("hline")}Horizontal line at {fmt(menu.p)}</button>
+              <button role="menuitem" onClick={() => { resetView(); setMenu(null); }}>{ico("zoomout")}Reset chart view</button>
+              <button role="menuitem" disabled={!dl.length} onClick={() => { setDl(() => []); setSel(null); setMenu(null); }}>{ico("trash")}Remove {dl.length} drawing{dl.length === 1 ? "" : "s"}</button>
+            </div>
+          )}
+          {selD && tool === "cursor" && !hideD && (
+            <div className="selbar" role="toolbar" aria-label={`${toolName(selD.t)} options`}>
+              <span className="mut" style={{ fontSize: 12, padding: "0 6px" }}>{toolName(selD.t)}</span>
+              <div style={{ position: "relative" }}>
+                <button aria-label="Colour" title="Colour" onClick={() => setSwOpen(!swOpen)}>
+                  <span className="swatch" style={{ background: selD.c }} />
+                </button>
+                {swOpen && (
+                  <div className="pop swpop">
+                    {COLORS.map((c) => (
+                      <button key={c} aria-label={`Colour ${c}`} onClick={() => { patchSel({ c }); setColor(c); setSwOpen(false); }}>
+                        <span className="swatch" style={{ background: c, outline: c === selD.c ? "2px solid #F4F1EA" : undefined }} />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <button title="Line thickness" aria-label="Line thickness" onClick={() => patchSel({ w: ((selD.w ?? 1.5) % 3.5) + 1 })}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16" stroke="currentColor" strokeWidth={Math.min(5, (selD.w ?? 1.5) + 0.5)} strokeLinecap="round" /></svg>
+              </button>
+              <button title="Line style" aria-label="Line style" onClick={() => { const order: LineStyle[] = ["solid", "dash", "dot"]; patchSel({ s: order[(order.indexOf(selD.s ?? "solid") + 1) % 3] }); }}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18" stroke="currentColor" strokeWidth="2" strokeDasharray={selD.s === "dash" ? "5 3" : selD.s === "dot" ? "1 3" : undefined} strokeLinecap="round" /></svg>
+              </button>
+              {textTool && <button title="Edit text" aria-label="Edit text" onClick={() => openText(selD)}>{ico("edit")}</button>}
+              <button title={selD.locked ? "Unlock" : "Lock"} aria-label={selD.locked ? "Unlock" : "Lock"} aria-pressed={!!selD.locked} onClick={() => patchSel({ locked: !selD.locked })}>{ico("lock")}</button>
+              <button title="Clone" aria-label="Clone" onClick={() => { const span = (bars.current[1]?.t ?? 0) - (bars.current[0]?.t ?? 0); const d = { ...selD, id: newId(), pts: selD.pts.map((q) => ({ t: q.t + span * 5, p: q.p })) }; setDl((x) => [...x, d]); setSel(d.id); }}>{ico("clone")}</button>
+              <button title="Delete (Del)" aria-label="Delete" onClick={() => { setDl((d) => d.filter((x) => x.id !== sel)); setSel(null); }}>{ico("trash")}</button>
+            </div>
+          )}
+          {textEd && (
+            <div id="txtPop" style={{ left: textEd.x, top: textEd.y }}>
               <input
                 className="f"
                 autoFocus
-                placeholder="Your note"
-                value={textVal}
-                onChange={(e) => setTextVal(e.target.value)}
+                placeholder="Type your note"
+                value={textEd.val}
+                onChange={(e) => setTextEd({ ...textEd, val: e.target.value })}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    if (textVal.trim()) setDl((d) => [...d, { t: "text", a: textAt.pt, b: null, c: color, txt: textVal.trim() }]);
-                    setTextAt(null);
+                  if (e.key === "Enter" || e.key === "Escape") {
+                    const v = e.key === "Enter" ? textEd.val.trim() : null;
+                    const d = dlRef.current.find((x) => x.id === textEd.id);
+                    if (v) setDl((all) => all.map((x) => (x.id === textEd.id ? { ...x, txt: v } : x)));
+                    else if (d && !d.txt && d.t === "text") setDl((all) => all.filter((x) => x.id !== textEd.id), false);
+                    setTextEd(null);
                   }
-                  if (e.key === "Escape") setTextAt(null);
                 }}
-                style={{ width: 180, minHeight: 36 }}
+                style={{ width: 220, minHeight: 36 }}
               />
               <button
                 className="btn sm gold"
                 onClick={() => {
-                  if (textVal.trim()) setDl((d) => [...d, { t: "text", a: textAt.pt, b: null, c: color, txt: textVal.trim() }]);
-                  setTextAt(null);
+                  const v = textEd.val.trim();
+                  const d = dlRef.current.find((x) => x.id === textEd.id);
+                  if (v) setDl((all) => all.map((x) => (x.id === textEd.id ? { ...x, txt: v } : x)));
+                  else if (d && !d.txt && d.t === "text") setDl((all) => all.filter((x) => x.id !== textEd.id), false);
+                  setTextEd(null);
                 }}
               >
-                Add
+                Done
               </button>
             </div>
           )}
@@ -608,7 +941,7 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
           <span className="mock livebadge" style={{ paddingLeft: 0 }}>
             Live prices from {src === "mexc" ? "MEXC futures" : src === "bybit" ? "Bybit" : src === "binance-spot" ? "Binance (spot)" : "Binance futures"}. Times in your time zone.
           </span>
-          <span className="mut">Pick a tool on the left, then drag on the chart. Click a drawing to select it, Delete to remove.</span>
+          <span className="mut">Tools on the left · Shift+drag to measure · right-click or the + on the price scale to set an alert</span>
         </div>
         {!access && (
           <div className="notice" style={{ margin: 12 }}>
