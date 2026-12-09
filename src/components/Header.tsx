@@ -68,8 +68,11 @@ export function Header() {
     <header className="top">
       <Link className="brand" href="/" aria-label="Daily Breaker home">
         <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
-          <rect x="1.5" y="1.5" width="31" height="31" rx="9" fill="#111A0A" stroke="#D4F27A" />
-          <path d="M8 11l7 7 4-4 7 9" fill="none" stroke="#E4FA9C" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          <defs>
+            <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#FBE7B0" /><stop offset=".5" stopColor="#E7C26B" /><stop offset="1" stopColor="#B8893A" /></linearGradient>
+          </defs>
+          <rect x="1.5" y="1.5" width="31" height="31" rx="9" fill="#0B0D14" stroke="url(#lg)" />
+          <path d="M8 11l7 7 4-4 7 9" fill="none" stroke="url(#lg)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
         <b>Daily Breaker</b>
         <i>Signals</i>
@@ -110,15 +113,22 @@ export function Header() {
           </button>
         )}
         {session ? (
-          <button className="avatar" title={profile?.email ?? ""} style={{ cursor: "pointer" }} onClick={(e) => { e.stopPropagation(); setMenu(!menu); setOpen(false); }}>
-            {(profile?.name ?? session.user.email ?? "U").slice(0, 1).toUpperCase()}
+          <button className="acct" title={profile?.email ?? ""} aria-label="Your account" aria-expanded={menu} onClick={(e) => { e.stopPropagation(); setMenu(!menu); setOpen(false); }}>
+            <span className="avatar">{(profile?.name ?? session.user.email ?? "U").slice(0, 1).toUpperCase()}</span>
+            <span className="acct-n">{(profile?.name ?? session.user.email?.split("@")[0] ?? "Account").split(" ")[0]}</span>
           </button>
-        ) : testMode ? (
-          <span className="pill gold" title="Accounts turn on once Supabase is connected">Test mode</span>
         ) : (
-          <Link className="btn sm gold" href="/login">
-            Sign in
-          </Link>
+          <>
+            {testMode && <span className="pill gold" title="Accounts turn on once Supabase is connected">Test mode</span>}
+            <Link className="btn sm ghost" href="/login">
+              Sign in
+            </Link>
+            {path !== "/" && (
+              <Link className="btn sm gold" href="/">
+                Free trial
+              </Link>
+            )}
+          </>
         )}
         {open && (
           <div className="pop" id="bell">

@@ -12,6 +12,7 @@ interface Props {
   setModeId?: (m: ModeId) => void;
   hist?: boolean;
   setHist?: (v: boolean) => void;
+  modes?: ModeId[];
 }
 
 const Lbl = ({ t, children, hint }: { t: string; children: React.ReactNode; hint?: string }) => (
@@ -27,7 +28,7 @@ const Chk = ({ t, on, set, hint }: { t: string; on: boolean; set: (v: boolean) =
   </label>
 );
 
-export default function StrategyForm({ value: v, onChange, modeId, setModeId, hist, setHist }: Props) {
+export default function StrategyForm({ value: v, onChange, modeId, setModeId, hist, setHist, modes }: Props) {
   const set = <K extends keyof StratSettings>(k: K, x: StratSettings[K]) => onChange({ ...v, [k]: x });
   const num = (k: "zoneLife" | "rejWait" | "retWait" | "minScore" | "wideStop", step = 1) => (
     <input className="f" type="number" min={0} step={step} value={v[k]} onChange={(e) => set(k, Number(e.target.value))} style={{ minHeight: 34, fontSize: 14, padding: "4px 8px" }} />
@@ -35,11 +36,11 @@ export default function StrategyForm({ value: v, onChange, modeId, setModeId, hi
   const m = modeId ? modeById(modeId) : null;
   return (
     <div>
-      <h4 style={{ margin: "2px 0 6px", fontSize: 12, letterSpacing: ".08em", textTransform: "uppercase", color: "var(--mut, #8A9A8E)" }}>Setup</h4>
+      <h4 style={{ margin: "2px 0 6px", fontSize: 12, letterSpacing: ".08em", textTransform: "uppercase", color: "var(--mut, #8E95A8)" }}>Setup</h4>
       {modeId && setModeId && (
         <Lbl t="Mode">
           <select className="f" value={modeId} onChange={(e) => setModeId(e.target.value as ModeId)} style={{ minHeight: 34, fontSize: 14, padding: "4px 8px" }}>
-            {MODES.map((x) => (
+            {MODES.filter((x) => !modes || modes.includes(x.id)).map((x) => (
               <option key={x.id} value={x.id}>{x.name} entry</option>
             ))}
           </select>
@@ -73,7 +74,7 @@ export default function StrategyForm({ value: v, onChange, modeId, setModeId, hi
           </select>
         </Lbl>
       )}
-      <h4 style={{ margin: "12px 0 6px", fontSize: 12, letterSpacing: ".08em", textTransform: "uppercase", color: "var(--mut, #8A9A8E)" }}>Confirmation</h4>
+      <h4 style={{ margin: "12px 0 6px", fontSize: 12, letterSpacing: ".08em", textTransform: "uppercase", color: "var(--mut, #8E95A8)" }}>Confirmation</h4>
       <Lbl t="Trade + alert only when score is at least" hint="Score = 1 + coin daily trend + BTC daily trend + London/NY hours + wide zone stop">{num("minScore")}</Lbl>
       <Lbl t={`Wide stop threshold % (0 = auto${m ? ` ${m.wide}` : ""})`}>{num("wideStop", 0.1)}</Lbl>
       <Chk t="Also require 24h delta on your side (Δ)" on={v.useDelta} set={(x) => set("useDelta", x)} />

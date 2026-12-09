@@ -30,10 +30,12 @@ interface Props {
   tf: Tf;
   sides: Sides;
   setSides: (s: Sides) => void;
+  /** Daily Break modes the owner allows for this viewer */
+  modes?: ModeId[];
 }
 
 const Row = ({ a, b, cl }: { a: string; b: React.ReactNode; cl?: string }) => (
-  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "5px 0", borderBottom: "1px solid #1A261F", fontSize: 13 }}>
+  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "5px 0", borderBottom: "1px solid #1A1E2A", fontSize: 13 }}>
     <span className="mut">{a}</span>
     <span className={cl} style={{ textAlign: "right" }}>{b}</span>
   </div>
@@ -128,7 +130,7 @@ export default function SidePanel(p: Props) {
         ) : (
           <>
             <div className="modepick" role="group" aria-label="Strategy mode">
-              {MODES.map((m) => (
+              {MODES.filter((m) => !p.modes || p.modes.includes(m.id)).map((m) => (
                 <button key={m.id} aria-pressed={m.id === p.modeId} onClick={() => p.setModeId(m.id)} title={m.tested}>
                   {m.name}
                 </button>
@@ -201,7 +203,7 @@ export default function SidePanel(p: Props) {
             ) : null}
 
             <h3 style={{ marginTop: 18 }}>All modes</h3>
-            {MODES.map((m) => {
+            {MODES.filter((m) => !p.modes || p.modes.includes(m.id)).map((m) => {
               const s = p.results[m.id]?.status;
               const icon = !s ? "·" : s.kind === "trade" ? "●" : s.kind === "getReady" ? "◐" : s.kind === "inZone" ? "○" : "·";
               const live = s?.trade && p.price !== null ? liveR(s.trade, p.price) : null;
@@ -281,7 +283,7 @@ export default function SidePanel(p: Props) {
         <h3>My alerts</h3>
         {alerts.length ? (
           alerts.map((a) => (
-            <div key={a.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 0", borderBottom: "1px solid #1A261F", fontSize: 13.5 }}>
+            <div key={a.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 0", borderBottom: "1px solid #1A1E2A", fontSize: 13.5 }}>
               <b style={{ width: 62 }}>{coinBySym(a.symbol).base}</b>
               <span style={{ flex: 1 }} className={a.triggered_at ? "mut" : ""}>
                 {alertText(a)}
