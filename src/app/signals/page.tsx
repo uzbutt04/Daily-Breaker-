@@ -48,7 +48,7 @@ export default function SignalsPage() {
           <h2 style={{ fontSize: 24, margin: "0 0 12px" }}>Setups forming</h2>
           <div className="scards" style={{ marginBottom: 24 }}>
             {setups.map((s) => (
-              <div className="panel scard" key={s.key} style={{ borderColor: "#4E6A26" }}>
+              <div className="panel scard" key={s.key} style={{ borderColor: "#5C4A22" }}>
                 <div className="row">
                   <b style={{ fontSize: 18 }}>{s.sym}</b>
                   <SideP side={s.side} />

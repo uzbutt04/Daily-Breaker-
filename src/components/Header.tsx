@@ -68,8 +68,11 @@ export function Header() {
     <header className="top">
       <Link className="brand" href="/" aria-label="Daily Breaker home">
         <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
-          <rect x="1.5" y="1.5" width="31" height="31" rx="9" fill="#111A0A" stroke="#D4F27A" />
-          <path d="M8 11l7 7 4-4 7 9" fill="none" stroke="#E4FA9C" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          <defs>
+            <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#FBE7B0" /><stop offset=".5" stopColor="#E7C26B" /><stop offset="1" stopColor="#B8893A" /></linearGradient>
+          </defs>
+          <rect x="1.5" y="1.5" width="31" height="31" rx="9" fill="#0B0D14" stroke="url(#lg)" />
+          <path d="M8 11l7 7 4-4 7 9" fill="none" stroke="url(#lg)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
         <b>Daily Breaker</b>
         <i>Signals</i>

@@ -46,7 +46,7 @@ export const TOOLS: [ToolId, string][] = [
   ["text", "Text note"],
 ];
 
-export const COLORS = ["#D4F27A", "#EEF3E6", "#A8E26F", "#E2705A", "#7FA8E8"];
+export const COLORS = ["#E7C26B", "#F4F1EA", "#2ED6A0", "#FF5C72", "#7AA7FF"];
 const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
 
 export function shapeSvg(d: Drawing, i: number, sel: number, X: (t: number) => number | null, Y: (p: number) => number | null, W: number, H: number): string {
@@ -58,7 +58,7 @@ export function shapeSvg(d: Drawing, i: number, sel: number, X: (t: number) => n
   const sw = s ? 2.2 : 1.5;
   let o = "";
   let hit = "";
-  const hd = (x: number, y: number) => (s ? `<circle cx="${x}" cy="${y}" r="4.5" fill="#0B140F" stroke="${c}" stroke-width="1.5"/>` : "");
+  const hd = (x: number, y: number) => (s ? `<circle cx="${x}" cy="${y}" r="4.5" fill="#07080E" stroke="${c}" stroke-width="1.5"/>` : "");
   const xb = d.b ? (X(d.b.t) ?? xa) : xa;
   const yb = d.b ? (Y(d.b.p) ?? ya) : ya;
   if (d.t === "trend") {
@@ -104,8 +104,8 @@ export function shapeSvg(d: Drawing, i: number, sel: number, X: (t: number) => n
     const ye = Y(e), ys = Y(st), yt = Y(tg);
     if (ye === null || ys === null || yt === null) return "";
     o =
-      `<rect x="${x1}" y="${Math.min(ye, ys)}" width="${w}" height="${Math.abs(ys - ye)}" fill="#E2705A" fill-opacity=".22"/><rect x="${x1}" y="${Math.min(ye, yt)}" width="${w}" height="${Math.abs(yt - ye)}" fill="#A8E26F" fill-opacity=".2"/><line x1="${x1}" x2="${x1 + w}" y1="${ye}" y2="${ye}" stroke="#EEF3E6" stroke-width="${sw}"/>` +
-      `<text x="${x1 + 6}" y="${yt + (up > 0 ? 14 : -6)}" fill="#C4EE96" font-size="11" font-family="JetBrains Mono">Target ${fmt(tg)} (2R)</text><text x="${x1 + 6}" y="${ys + (up > 0 ? -6 : 14)}" fill="#F3A190" font-size="11" font-family="JetBrains Mono">Stop ${fmt(st)}</text><text x="${x1 + 6}" y="${ye - 5}" fill="#EEF3E6" font-size="11" font-family="JetBrains Mono">${up > 0 ? "Long" : "Short"} ${fmt(e)} · R:R 2.0</text>`;
+      `<rect x="${x1}" y="${Math.min(ye, ys)}" width="${w}" height="${Math.abs(ys - ye)}" fill="#FF5C72" fill-opacity=".22"/><rect x="${x1}" y="${Math.min(ye, yt)}" width="${w}" height="${Math.abs(yt - ye)}" fill="#2ED6A0" fill-opacity=".2"/><line x1="${x1}" x2="${x1 + w}" y1="${ye}" y2="${ye}" stroke="#F4F1EA" stroke-width="${sw}"/>` +
+      `<text x="${x1 + 6}" y="${yt + (up > 0 ? 14 : -6)}" fill="#8FF0CC" font-size="11" font-family="JetBrains Mono">Target ${fmt(tg)} (2R)</text><text x="${x1 + 6}" y="${ys + (up > 0 ? -6 : 14)}" fill="#FF9AA8" font-size="11" font-family="JetBrains Mono">Stop ${fmt(st)}</text><text x="${x1 + 6}" y="${ye - 5}" fill="#F4F1EA" font-size="11" font-family="JetBrains Mono">${up > 0 ? "Long" : "Short"} ${fmt(e)} · R:R 2.0</text>`;
     hit = `<rect class="hitf" x="${x1}" y="${Math.min(ys, yt)}" width="${w}" height="${Math.abs(yt - ys)}" fill="transparent"/>`;
   } else if (d.t === "text") {
     const txt = d.txt ?? "";

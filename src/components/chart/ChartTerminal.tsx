@@ -20,7 +20,7 @@ import AlertModal from "./AlertModal";
 
 const TFS: Tf[] = ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "1w", "1M"];
 const TF_LABEL: Partial<Record<Tf, string>> = { "1d": "1D", "1w": "1W", "1M": "1M" };
-const C = { bg: "#0B140F", grid: "#14201A", up: "#A8E26F", dn: "#E2705A", gold: "#D4F27A" };
+const C = { bg: "#07080E", grid: "#11141E", up: "#2ED6A0", dn: "#FF5C72", gold: "#E7C26B" };
 const IND: [keyof Ind, string][] = [
   ["db", "Daily Break signals and levels"],
   ["hist", "Show all past Daily Break setups"],
@@ -151,11 +151,11 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
     const el = box.current!;
     const ch = createChart(el, {
       autoSize: true,
-      layout: { background: { color: C.bg }, textColor: "#9DAE9F", fontFamily: "Inter, sans-serif", fontSize: 12 },
+      layout: { background: { color: C.bg }, textColor: "#8E95A8", fontFamily: "Inter, sans-serif", fontSize: 12 },
       grid: { vertLines: { color: C.grid }, horzLines: { color: C.grid } },
-      crosshair: { mode: CrosshairMode.Normal, vertLine: { color: "#4E6A26", labelBackgroundColor: "#33461E" }, horzLine: { color: "#4E6A26", labelBackgroundColor: "#33461E" } },
-      rightPriceScale: { borderColor: "#22322A" },
-      timeScale: { borderColor: "#22322A", timeVisible: true, rightOffset: 8 },
+      crosshair: { mode: CrosshairMode.Normal, vertLine: { color: "#5C4A22", labelBackgroundColor: "#3A3020" }, horzLine: { color: "#5C4A22", labelBackgroundColor: "#3A3020" } },
+      rightPriceScale: { borderColor: "#222737" },
+      timeScale: { borderColor: "#222737", timeVisible: true, rightOffset: 8 },
     });
     chart.current = ch;
     ch.timeScale().subscribeVisibleLogicalRangeChange(() => (dirty.current = true));
@@ -192,13 +192,13 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
     else if (ctype === "hollow") main.current = ch.addCandlestickSeries({ upColor: "rgba(0,0,0,0)", downColor: C.dn, borderUpColor: C.up, borderDownColor: C.dn, wickUpColor: C.up, wickDownColor: C.dn, priceFormat: pf });
     else if (ctype === "bars") main.current = ch.addBarSeries({ upColor: C.up, downColor: C.dn, priceFormat: pf });
     else if (ctype === "line") main.current = ch.addLineSeries({ color: C.gold, lineWidth: 2, priceFormat: pf });
-    else main.current = ch.addAreaSeries({ lineColor: C.gold, topColor: "rgba(212,242,122,.28)", bottomColor: "rgba(212,242,122,0)", lineWidth: 2, priceFormat: pf });
+    else main.current = ch.addAreaSeries({ lineColor: C.gold, topColor: "rgba(231,194,107,.28)", bottomColor: "rgba(231,194,107,0)", lineWidth: 2, priceFormat: pf });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     main.current.setData(data.map(shape) as any);
     if (ind.vol) {
       volS.current = ch.addHistogramSeries({ priceFormat: { type: "volume" }, priceScaleId: "", lastValueVisible: false, priceLineVisible: false });
       volS.current.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
-      volS.current.setData(data.map((b) => ({ time: (b.t / 1000 + tzShift()) as UTCTimestamp, value: b.v, color: b.c >= b.o ? "rgba(168,226,111,.35)" : "rgba(226,112,90,.35)" })));
+      volS.current.setData(data.map((b) => ({ time: (b.t / 1000 + tzShift()) as UTCTimestamp, value: b.v, color: b.c >= b.o ? "rgba(46,214,160,.35)" : "rgba(255,92,114,.35)" })));
     }
     const line = (d: { time: Time; value: number }[], color: string, w = 1, st = 0) => {
       const s = ch.addLineSeries({ color, lineWidth: w as 1, lineStyle: st, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false });
@@ -211,8 +211,8 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
       let e = data[0].c;
       return data.map((b) => ((e = b.c * k + e * (1 - k)), { time: T(b), value: e }));
     };
-    if (ind.ema20) line(ema(20), "#E4FA9C");
-    if (ind.ema50) line(ema(50), "#7FA8E8");
+    if (ind.ema20) line(ema(20), "#F5DA97");
+    if (ind.ema50) line(ema(50), "#7AA7FF");
     if (ind.ema200) line(ema(200), "#B58BD9", 2);
     if (ind.bb) {
       const u: { time: Time; value: number }[] = [], m: typeof u = [], l: typeof u = [];
@@ -225,9 +225,9 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
         u.push({ time: T(b), value: a + 2 * sd });
         l.push({ time: T(b), value: a - 2 * sd });
       });
-      line(u, "rgba(238,243,230,.45)");
-      line(m, "rgba(238,243,230,.3)", 1, 2);
-      line(l, "rgba(238,243,230,.45)");
+      line(u, "rgba(244,241,234,.45)");
+      line(m, "rgba(244,241,234,.3)", 1, 2);
+      line(l, "rgba(244,241,234,.45)");
     }
     if (ind.vwap) {
       let pv = 0, v = 0, day = -1;
@@ -278,7 +278,7 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
           else return;
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           main.current?.update(shape(c) as any);
-          volS.current?.update({ time: (c.t / 1000 + tzShift()) as UTCTimestamp, value: c.v, color: c.c >= c.o ? "rgba(168,226,111,.35)" : "rgba(226,112,90,.35)" });
+          volS.current?.update({ time: (c.t / 1000 + tzShift()) as UTCTimestamp, value: c.v, color: c.c >= c.o ? "rgba(46,214,160,.35)" : "rgba(255,92,114,.35)" });
           setLastPrice(c.c);
           dirty.current = true;
         });
@@ -474,7 +474,7 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
             if (sel >= 0) setDl((d) => d.map((x, i) => (i === sel ? { ...x, c } : x)));
           }}
         >
-          <span style={{ width: 18, height: 18, borderRadius: "50%", background: color, border: "2px solid #08100B", boxShadow: "0 0 0 1px #555" }} />
+          <span style={{ width: 18, height: 18, borderRadius: "50%", background: color, border: "2px solid #06070C", boxShadow: "0 0 0 1px #555" }} />
         </button>
         {btn("magnet", "Magnet: snap to candle prices", magnet, () => setMagnet(!magnet))}
         {btn("eye", "Hide drawings", hideD, () => setHideD(!hideD))}
@@ -564,12 +564,12 @@ export default function ChartTerminal({ initialSym, initialMode }: { initialSym?
               <span className={ch >= 0 ? "up" : "dn"}>{ch >= 0 ? "+" : "−"}{Math.abs(ch).toFixed(2)}%</span>
             </>
           )}
-          {ind.ema20 && <span style={{ color: "#E4FA9C" }}>EMA 20</span>}
-          {ind.ema50 && <span style={{ color: "#7FA8E8" }}>EMA 50</span>}
+          {ind.ema20 && <span style={{ color: "#F5DA97" }}>EMA 20</span>}
+          {ind.ema50 && <span style={{ color: "#7AA7FF" }}>EMA 50</span>}
           {ind.ema200 && <span style={{ color: "#B58BD9" }}>EMA 200</span>}
           {ind.bb && <span>BB 20, 2</span>}
           {ind.vwap && <span style={{ color: "#D98FB5" }}>VWAP</span>}
-          {ind.db && access && <span style={{ color: "#D4F27A" }}>Daily Break · {modeById(modeId).name}{strat.loading ? " (loading…)" : ""}</span>}
+          {ind.db && access && <span style={{ color: "#E7C26B" }}>Daily Break · {modeById(modeId).name}{strat.loading ? " (loading…)" : ""}</span>}
         </div>
         <div className="cwrap">
           <div id="chart" ref={box} />

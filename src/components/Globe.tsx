@@ -1,5 +1,5 @@
 "use client";
-// Rotating dotted globe with lime arcs (ported from the approved demo).
+// Rotating dotted globe with gold arcs and orbit rings (ported from the approved demo).
 import { useEffect, useRef } from "react";
 import { MASK } from "./globeMask";
 
@@ -110,6 +110,43 @@ export default function Globe({ total, label }: { total: number; label: string }
     cv.addEventListener("pointerup", end);
     cv.addEventListener("pointercancel", end);
 
+    // two tilted orbit rings with travelling "satellites"; back half drawn behind the globe, front half over it
+    const ring = (t: number, R: number, cx: number, cy: number, front: boolean) => {
+      const rings = [
+        { r: 1.32, tilt: -0.32, flat: 0.26, sp: 9000, col: "231,194,107" },
+        { r: 1.5, tilt: 0.22, flat: 0.18, sp: 14000, col: "140,123,255" },
+      ];
+      for (const o of rings) {
+        const ct = Math.cos(o.tilt), st = Math.sin(o.tilt);
+        const pt = (a: number) => {
+          const x = Math.cos(a) * R * o.r, y = Math.sin(a) * R * o.r * o.flat;
+          return [cx + x * ct - y * st, cy + x * st + y * ct];
+        };
+        g.lineWidth = 1 * dpr;
+        g.beginPath();
+        const a0 = front ? 0 : Math.PI;
+        for (let i = 0; i <= 60; i++) {
+          const p = pt(a0 + (i / 60) * Math.PI);
+          if (i) g.lineTo(p[0], p[1]);
+          else g.moveTo(p[0], p[1]);
+        }
+        g.strokeStyle = `rgba(${o.col},${front ? 0.42 : 0.16})`;
+        g.stroke();
+        for (let k = 0; k < 2; k++) {
+          const a = ((still ? 0.3 : t / o.sp) * Math.PI * 2 + k * Math.PI) % (Math.PI * 2);
+          if (a < Math.PI !== front) continue;
+          const p = pt(a);
+          const sg = g.createRadialGradient(p[0], p[1], 0, p[0], p[1], 9 * dpr);
+          sg.addColorStop(0, "rgba(255,248,230,1)");
+          sg.addColorStop(0.3, `rgba(${o.col},.8)`);
+          sg.addColorStop(1, `rgba(${o.col},0)`);
+          g.fillStyle = sg;
+          g.beginPath();
+          g.arc(p[0], p[1], 9 * dpr, 0, 7);
+          g.fill();
+        }
+      }
+    };
     const frame = (t: number) => {
       const dt = Math.min(64, t - lastT);
       lastT = t;
@@ -118,24 +155,33 @@ export default function Globe({ total, label }: { total: number; label: string }
         const R = Math.min(W, H) * 0.34, cx = W / 2, cy = H * 0.47;
         g.clearRect(0, 0, W, H);
         let gr = g.createRadialGradient(cx, cy, R * 0.85, cx, cy, R * 1.42);
-        gr.addColorStop(0, "rgba(212,242,122,.26)");
-        gr.addColorStop(0.35, "rgba(212,242,122,.08)");
-        gr.addColorStop(1, "rgba(212,242,122,0)");
+        gr.addColorStop(0, "rgba(231,194,107,.26)");
+        gr.addColorStop(0.35, "rgba(231,194,107,.08)");
+        gr.addColorStop(1, "rgba(231,194,107,0)");
         g.fillStyle = gr;
         g.beginPath();
         g.arc(cx, cy, R * 1.42, 0, 7);
         g.fill();
+        // violet atmosphere, offset for depth
+        gr = g.createRadialGradient(cx + R * 0.35, cy - R * 0.3, R * 0.6, cx, cy, R * 1.3);
+        gr.addColorStop(0, "rgba(140,123,255,.20)");
+        gr.addColorStop(1, "rgba(140,123,255,0)");
+        g.fillStyle = gr;
+        g.beginPath();
+        g.arc(cx, cy, R * 1.3, 0, 7);
+        g.fill();
+        ring(t, R, cx, cy, false);
         gr = g.createRadialGradient(cx - R * 0.35, cy - R * 0.4, R * 0.1, cx, cy, R);
-        gr.addColorStop(0, "#1F3326");
-        gr.addColorStop(1, "#07100A");
+        gr.addColorStop(0, "#1B1E30");
+        gr.addColorStop(1, "#06070C");
         g.fillStyle = gr;
         g.beginPath();
         g.arc(cx, cy, R, 0, 7);
         g.fill();
-        g.strokeStyle = "rgba(212,242,122,.22)";
+        g.strokeStyle = "rgba(231,194,107,.22)";
         g.lineWidth = 1.2 * dpr;
         g.stroke();
-        g.fillStyle = "#CFEA9A";
+        g.fillStyle = "#E9D3A0";
         const ds = 1.5 * dpr;
         for (const v of gpts) {
           const p = P(v, R, cx, cy);
@@ -148,7 +194,7 @@ export default function Globe({ total, label }: { total: number; label: string }
         for (const a of arcs) {
           const pr = a.pts.map((v) => P(v, R, cx, cy));
           const vis = (p: number[]) => p[2] > 0 || p[3] > 1;
-          g.strokeStyle = "rgba(212,242,122,.38)";
+          g.strokeStyle = "rgba(231,194,107,.38)";
           g.lineWidth = 1.1 * dpr;
           g.beginPath();
           let on = false;
@@ -163,7 +209,7 @@ export default function Globe({ total, label }: { total: number; label: string }
           const head = still ? 0.5 : (t / a.sp + a.ph) % 1;
           const hi = Math.round(head * (pr.length - 1));
           const lo = Math.max(0, hi - 9);
-          g.strokeStyle = "rgba(228,250,156,.95)";
+          g.strokeStyle = "rgba(245,218,151,.95)";
           g.lineWidth = 2 * dpr;
           g.beginPath();
           on = false;
@@ -178,7 +224,7 @@ export default function Globe({ total, label }: { total: number; label: string }
           g.stroke();
           const hp = pr[hi];
           if (vis(hp)) {
-            g.fillStyle = "#F2FFD0";
+            g.fillStyle = "#FFF3D6";
             g.beginPath();
             g.arc(hp[0], hp[1], 2.4 * dpr, 0, 7);
             g.fill();
@@ -192,19 +238,20 @@ export default function Globe({ total, label }: { total: number; label: string }
           const r = (7 + 6 * pulse) * dpr * p[2];
           const cg = g.createRadialGradient(p[0], p[1], 0, p[0], p[1], r * 2.2);
           cg.addColorStop(0, "rgba(255,255,240,.95)");
-          cg.addColorStop(0.25, "rgba(212,242,122,.75)");
-          cg.addColorStop(1, "rgba(212,242,122,0)");
+          cg.addColorStop(0.25, "rgba(231,194,107,.75)");
+          cg.addColorStop(1, "rgba(231,194,107,0)");
           g.fillStyle = cg;
           g.beginPath();
           g.arc(p[0], p[1], r * 2.2, 0, 7);
           g.fill();
           if (LABELS.includes(k) && p[2] > 0.35) {
             g.globalAlpha = Math.min(1, (p[2] - 0.35) * 3);
-            g.fillStyle = "#EEF3E6";
+            g.fillStyle = "#F4F1EA";
             g.fillText(k, p[0] + r * 0.9 + 4 * dpr, p[1] + 4 * dpr);
             g.globalAlpha = 1;
           }
         }
+        ring(t, R, cx, cy, true);
         const target = targetRef.current;
         if (shown !== target) {
           shown += Math.sign(target - shown) * Math.max(1, Math.round(Math.abs(target - shown) / 12));

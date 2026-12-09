@@ -8,6 +8,7 @@ import { sb, supabaseReady } from "@/lib/supabase/browser";
 import { useSignals } from "@/lib/useSignals";
 import { Lv4, SideP, statusText } from "@/components/SignalBits";
 import { fmt, tStr } from "@/lib/format";
+import MarketPulse from "@/components/MarketPulse";
 
 const SAMPLE: [string, number][] = [
   ["Australia", 128], ["United States", 96], ["United Kingdom", 74], ["India", 52], ["Germany", 41], ["Canada", 37], ["UAE", 33], ["Nigeria", 31],
@@ -72,9 +73,10 @@ export default function Home() {
   return (
     <div id="v-home">
       <div className="hero">
+        <div className="aurora" aria-hidden="true"><i /><i /><i /></div>
         <div>
-          <span className="pill gold">Crypto futures signals · any exchange</span>
-          <h1 style={{ marginTop: 18 }}>Trade with members around the world. Clear signals, on any exchange.</h1>
+          <span className="eyebrow">Crypto futures signals · any exchange</span>
+          <h1 style={{ marginTop: 18 }}>Trade with members around the world. <span className="grad">Clear signals, on any exchange.</span></h1>
           <p className="lede">
             Every Daily Break setup comes with entry, stop and two targets, drawn on a live chart with pro drawing tools. Alerts reach you in the app and on
             Telegram, and the community is there when you have questions.
@@ -127,6 +129,7 @@ export default function Home() {
       </div>
       <div className="rule" />
       <div className="wrap">
+        <MarketPulse />
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(300px,1fr))", gap: 24, alignItems: "center", marginBottom: 28 }}>
           <div>
             <h2 style={{ fontSize: "clamp(28px,3vw,40px)" }}>Latest signal</h2>

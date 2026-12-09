@@ -33,7 +33,7 @@ interface Props {
 }
 
 const Row = ({ a, b, cl }: { a: string; b: React.ReactNode; cl?: string }) => (
-  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "5px 0", borderBottom: "1px solid #1A261F", fontSize: 13 }}>
+  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "5px 0", borderBottom: "1px solid #1A1E2A", fontSize: 13 }}>
     <span className="mut">{a}</span>
     <span className={cl} style={{ textAlign: "right" }}>{b}</span>
   </div>
@@ -281,7 +281,7 @@ export default function SidePanel(p: Props) {
         <h3>My alerts</h3>
         {alerts.length ? (
           alerts.map((a) => (
-            <div key={a.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 0", borderBottom: "1px solid #1A261F", fontSize: 13.5 }}>
+            <div key={a.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 0", borderBottom: "1px solid #1A1E2A", fontSize: 13.5 }}>
               <b style={{ width: 62 }}>{coinBySym(a.symbol).base}</b>
               <span style={{ flex: 1 }} className={a.triggered_at ? "mut" : ""}>
                 {alertText(a)}

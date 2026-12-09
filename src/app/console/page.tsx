@@ -256,7 +256,7 @@ export default function Console() {
                   <h3>Waiting for your approval</h3>
                   {pending.length ? (
                     pending.map((s) => (
-                      <div key={s.id} style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", padding: "10px 0", borderBottom: "1px solid #1A261F" }}>
+                      <div key={s.id} style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", padding: "10px 0", borderBottom: "1px solid #1A1E2A" }}>
                         <b>{s.sym}</b>
                         <SideP side={s.side} />
                         <span className="mono" style={{ fontSize: 13 }}>E {fmt(s.entry)} · SL {fmt(s.stop)} · TP2 {fmt(s.tp2)}</span>

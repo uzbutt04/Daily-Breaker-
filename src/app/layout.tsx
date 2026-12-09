@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   description: "Daily Break signals with entry, stop and two targets, on a live chart. Use them on any exchange.",
 };
 
-export const viewport: Viewport = { themeColor: "#08100B", width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { themeColor: "#06070C", width: "device-width", initialScale: 1 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
