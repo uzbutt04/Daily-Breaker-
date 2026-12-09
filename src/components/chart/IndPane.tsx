@@ -14,7 +14,7 @@ export default function IndPane({ out, times, main, children }: { out: RunOut; t
   useEffect(() => {
     const c = createChart(box.current!, {
       autoSize: true,
-      layout: { background: { color: "#07080E" }, textColor: "#8E95A8", fontFamily: "Inter, sans-serif", fontSize: 11 },
+      layout: { background: { color: "#07080E" }, textColor: "#8E95A8", fontFamily: "Inter, sans-serif", fontSize: 11, attributionLogo: false },
       grid: { vertLines: { color: "#11141E" }, horzLines: { color: "#11141E" } },
       crosshair: { mode: CrosshairMode.Normal, vertLine: { color: "#5C4A22", labelVisible: false }, horzLine: { color: "#5C4A22", labelBackgroundColor: "#3A3020" } },
       rightPriceScale: { borderColor: "#222737", minimumWidth: 78, scaleMargins: { top: 0.12, bottom: 0.08 } },
