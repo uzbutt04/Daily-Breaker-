@@ -8,6 +8,16 @@ import { deleteScript, indKey, saveScript, type ScriptRow } from "@/lib/indicato
 
 const KW = /\b(if|else|for|to|by|while|var|varip|and|or|not|true|false|na|switch|break|continue|export|import|method|type)\b/;
 
+/** Your own Daily Break script: it is built into the app, so the editor hands it to the built-in. */
+const isDailyBreak = (s: string) => /^\s*indicator\(\s*["']Daily Break["']/m.test(s);
+
+/** Custom types (`type Zone` …) aren't in this engine yet; catch them first so the message says so. */
+function findCustomType(src: string): number {
+  const ls = src.split("\n");
+  for (let i = 0; i < ls.length; i++) if (/^\s*(export\s+)?type\s+[A-Za-z_]\w*\s*(\/\/.*)?$/.test(ls[i])) return i + 1;
+  return 0;
+}
+
 function esc(s: string) {
   return s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
 }
@@ -50,7 +60,7 @@ export default function PineEditor({ scripts, bars, tf, sym, canSave, onAdd, ope
   const [members, setMembers] = useState(false);
   const [id, setId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
-  const [res, setRes] = useState<{ ok: RunOut | null; err: PineError | null } | null>(null);
+  const [res, setRes] = useState<{ ok: RunOut | null; err: PineError | null; builtin?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState<null | "new" | "open">(null);
   const ta = useRef<HTMLTextAreaElement>(null);
@@ -87,6 +97,15 @@ export default function PineEditor({ scripts, bars, tf, sym, canSave, onAdd, ope
   const hl = useMemo(() => highlight(src) + "\n", [src]);
 
   const check = (s = src) => {
+    if (isDailyBreak(s)) {
+      setRes({ ok: null, err: null, builtin: true });
+      return null;
+    }
+    const tl = findCustomType(s);
+    if (tl) {
+      setRes({ ok: null, err: new PineError("This editor can't run custom types (type …) yet. The script is fine on TradingView; see \"What this editor runs\" below.", tl) });
+      return null;
+    }
     try {
       const ok = runPine(s, bars.length ? bars : [{ t: Date.now(), o: 1, h: 1, l: 1, c: 1, v: 1 }], {}, tf, sym);
       setRes({ ok, err: null });
@@ -97,7 +116,18 @@ export default function PineEditor({ scripts, bars, tf, sym, canSave, onAdd, ope
     }
   };
 
+  const addBuiltin = () => {
+    onAdd("native:db");
+    toast("Daily Break added to the chart", "Using the built-in version. Change its inputs under Daily Break settings.");
+  };
+
   const save = async (andAdd: boolean) => {
+    if (isDailyBreak(src)) {
+      check();
+      if (andAdd) addBuiltin();
+      else toast("Daily Break is already built in", "Nothing to save. Use Save and add to chart, or add it from Indicators.");
+      return;
+    }
     const ok = check();
     if (!ok) return toast("Fix the error first", "See the message under the editor.");
     if (!canSave) return toast("Only the owner can save scripts");
@@ -230,6 +260,12 @@ export default function PineEditor({ scripts, bars, tf, sym, canSave, onAdd, ope
       </div>
       <div className="pine-out" role="status">
         {!res && <span className="mut">Ctrl+S saves · Ctrl+Enter saves and adds to the chart. Runs on the {sym} candles on screen.</span>}
+        {res?.builtin && (
+          <span>
+            <b className="up">Daily Break</b> is built into the app, so it runs as the built-in version (same inputs under Daily Break settings) instead of in this editor.{" "}
+            <button className="btn sm gold" onClick={addBuiltin}>Add Daily Break to chart</button>
+          </span>
+        )}
         {res?.err && (
           <button className="pine-err" onClick={() => jump(res.err!.line)}>
             <b>Error{res.err.line ? ` on line ${res.err.line}` : ""}:</b> {res.err.message}
@@ -256,7 +292,7 @@ export default function PineEditor({ scripts, bars, tf, sym, canSave, onAdd, ope
           <code>hline</code>, <code>bgcolor</code>, <code>barcolor</code> and <code>alertcondition</code>.
         </p>
         <p>
-          Not yet: <code>request.security</code> (other timeframes), <code>strategy.*</code> orders, and labels / lines / boxes / tables. Your full Daily Break script uses those, which is why it is built into the app
+          Not yet: custom types (<code>type</code>), <code>request.security</code> (other timeframes), <code>strategy.*</code> orders, and labels / lines / boxes / tables. Your full Daily Break script uses those, which is why it is built into the app
           instead.
         </p>
       </details>
